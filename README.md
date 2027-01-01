@@ -67,6 +67,18 @@ O GitHub Actions (`.github/workflows/check.yml`) roda, a cada push, o `run_all.s
 
 O código de cada exemplo fica em `src/main/java/seguranca/<pacote>`.
 
+## Limites deliberados
+
+Este caderno ensina a mecânica, não o sistema pronto. Ficam de fora, de propósito:
+
+- **Assinatura do ID token e da prova DPoP**: no 02, as claims e o anti-replay são verificados e a assinatura fica de fora. A assinatura de um JWT (ES256, com a chave pública vinda do JWKS) é o 03.
+- **JWKS**: o endpoint e o CDN na frente dele são simulados, com relógio da demo; não há HTTP nem `Cache-Control`. O JSON é um parser mínimo, suficiente para cabeçalho, claims e JWKS.
+- **mTLS**: o handshake roda de verdade, só em loopback e com PKI de laboratório emitida pelo `keytool`. Emissão automática, rotação e revogação ficam de fora.
+- **Assinatura do atestado de proveniência**: o gate confere o conteúdo do atestado, não a sua autenticidade.
+- **KEKs em memória**: em produção, a KEK fica num KMS ou HSM, com política de acesso e auditoria.
+
+Didático, não para produção: use as ideias, não o código, como base de um sistema real.
+
 ## Origem
 
-Os nove exemplos vieram de dois cadernos, na reorganização por tema: sete do [security-learning](https://github.com/flaviolovatti/security-learning) (antes 01, 02, 07, 03, 04, 05 e 06) e dois do [system-design-learning](https://github.com/flaviolovatti/system-design-learning) (antes 67 e 94).
+Os nove exemplos vieram de dois cadernos, na reorganização por tema: sete do security-learning (antes 01, 02, 07, 03, 04, 05 e 06) e dois do system-design-learning (antes 67 e 94).
