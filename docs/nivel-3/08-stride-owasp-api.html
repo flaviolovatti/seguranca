@@ -1,0 +1,440 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>STRIDE e OWASP API Top 10</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;600&family=Space+Grotesk:wght@500;700&display=swap">
+<link rel="stylesheet" href="../assets/caderno.css">
+<style>
+/* Tokens de cor: mesmos valores do caderno de API, nas duas variantes de tema. */
+:root { --bg: #F2F5F8; --surface: #FFFFFF; --fg: #16202A; --muted: #556575; --line: #D3DCE5; --accent: #0F6E7A; --accent-soft: #DDF0F2; --ok: #1B8656; --ok-soft: #DDF1E6; --warn: #A86A00; --warn-soft: #F8EBCF; --bad: #C13838; --bad-soft: #F8E0E0; --code-bg: #E7EDF3; }
+:root[data-theme="dark"] {
+  --bg: #0F151B; --surface: #172029; --fg: #E3EAF1; --muted: #98A8B8; --line: #2B3946;
+  --accent: #5CC6D3; --accent-soft: #12303A; --ok: #3EC085; --ok-soft: #12301F;
+  --warn: #E8B04A; --warn-soft: #3A2C10; --bad: #F26B6B; --bad-soft: #3A1717; --code-bg: #121A22;
+  color-scheme: dark;
+}
+.btn { font: inherit; padding: 7px 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); color: var(--fg); cursor: pointer; }
+.btn:hover { border-color: var(--accent); }
+.btn.on { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.out { font-family: var(--font-mono); font-size: 0.8rem; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--code-bg); border-radius: 8px; padding: 10px 12px; margin: 0; }
+.ids { display: flex; flex-wrap: wrap; gap: 4px; font-family: var(--font-mono); font-size: 0.8rem; }
+.ids span { padding: 1px 7px; border-radius: 6px; background: var(--code-bg); }
+.ids span.bad { background: var(--bad-soft); color: var(--bad); }
+.ids span.ok { background: var(--ok-soft); color: var(--ok); }
+.gate { display: flex; justify-content: space-between; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 0.9rem; }
+.gate b { font-family: var(--font-mono); }
+.gate.ok b { color: var(--ok); } .gate.bad b { color: var(--bad); }
+.idx-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; }
+.idx-card { display: flex; flex-direction: column; gap: 6px; padding: 16px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; text-decoration: none; color: var(--fg); }
+.idx-card:hover { border-color: var(--accent); }
+.idx-card span:last-child { color: var(--muted); font-size: 0.9rem; }
+.qa li { margin-bottom: 10px; }
+.field { display: flex; flex-direction: column; gap: 4px; font-size: 0.85rem; color: var(--muted); }
+.field input { width: 260px; }
+</style>
+<main>
+<header style="display:flex;flex-direction:column;gap:14px">
+  <nav class="series" aria-label="Exemplos">
+    <a href="../index.html">índice</a>
+    <a href="../nivel-1/01-oauth-pkce.html">01 OAuth 2.1 com PKCE</a>
+    <a href="../nivel-1/02-oidc-tokens.html">02 OIDC e ciclo de vida de tokens</a>
+    <a href="../nivel-1/03-jwt-jwks.html">03 JWT assimétrico com JWKS</a>
+    <a href="../nivel-1/04-session-vs-jwt.html">04 Autenticação: sessão × JWT</a>
+    <a href="../nivel-2/05-mtls-zero-trust.html">05 mTLS e zero trust</a>
+    <a href="../nivel-2/06-authorization-zanzibar.html">06 Autorização: RBAC × ABAC × ReBAC (Zanzibar)</a>
+    <a href="07-envelope-encryption.html">07 Segredos e chaves: envelope encryption</a>
+    <a href="08-stride-owasp-api.html" aria-current="page">08 STRIDE e OWASP API Top 10</a>
+    <a href="09-supply-chain.html">09 Cadeia de suprimentos: SBOM e SLSA</a>
+  </nav>
+  <span class="eyebrow">08 · Nível 3 · Proteger</span>
+  <h1>STRIDE e OWASP API Top 10</h1>
+  <p class="lede">Autenticar o usuário não basta: a API precisa conferir se ele pode acessar aquele objeto. STRIDE ajuda a encontrar o problema; OWASP API Top 10 mostra como ele aparece.</p>
+</header>
+<section aria-labelledby="ex-h">
+  <span class="eyebrow">Explicação</span>
+  <h2 id="ex-h">STRIDE para achar, OWASP API para corrigir</h2>
+<p><b>STRIDE</b> é um modelo de ameaças que classifica cada elemento do sistema por seis categorias: Spoofing, Tampering, Repudiation, Information disclosure, Denial of service e Elevation of privilege. O método é desenhar o fluxo de dados, marcar as fronteiras de confiança e perguntar, em cada cruzamento, qual categoria se aplica. Para APIs, o OWASP API Security Top 10 (edição de 2023) traz a versão concreta, e o primeiro item é o mais comum: <b>BOLA</b>, Broken Object Level Authorization, em que a API autentica o usuário mas não confere se ele pode acessar aquele objeto específico.</p><p>A correção é de autorização por objeto, não de autenticação. Um detalhe importante: pedido inexistente e pedido de outro usuário devem produzir a mesma resposta, senão a API confirma quais IDs existem. IDs sequenciais tornam a enumeração trivial; IDs aleatórios ajudam, mas não substituem a checagem.</p><p><b>Quando usar:</b> todo endpoint que recebe um identificador de objeto, o que é quase toda API. <b>Quando não usar:</b> STRIDE não é substituto de teste de penetração; é um método para descobrir o que testar. O trade-off é o tempo de modelagem, que só compensa nas fronteiras de confiança.</p><p>Esta página vai além do API1: mostra com código mais três riscos do Top 10 que não tinham casa em outro caderno (API3, API5 e API7) e traz um mapa que diz onde cada um dos dez é tratado.</p>
+</section><section aria-labelledby="sim-h">
+  <span class="eyebrow">Simulador</span>
+  <h2 id="sim-h">Enumerar IDs com e sem checagem de dono</h2>
+<p class="hint">Escolha o usuário autenticado e o modo do endpoint. Depois, peça um pedido pelo ID ou enumere os IDs 1 a 5.</p><div class="sim"><div class="toolbar"><div><span class="group-label">Endpoint</span><div class="seg" data-k="modo"><button data-v="vuln" aria-pressed="true">Vulnerável</button><button data-v="ok" aria-pressed="false">Corrigido</button></div></div><div><span class="group-label">Autenticado como</span><div class="seg" data-k="who"><button data-v="alice" aria-pressed="true">alice</button><button data-v="mallory" aria-pressed="false">mallory</button></div></div></div><div class="actions"><input id="b-id" class="btn" style="width:90px" value="2" aria-label="ID do pedido"><button id="b-get" class="btn">GET /orders/{id}</button><button id="b-enum" class="btn">Enumerar 1 a 5</button><button id="b-rst" class="btn">Limpar</button></div><pre class="out" id="b-log">—</pre></div>
+</section><section aria-labelledby="pb-h">
+  <span class="eyebrow">O problema</span>
+  <h2 id="pb-h">Antes: autenticado, mas não autorizado</h2>
+<p>O endpoint exige token, mas devolve o pedido pelo ID sem conferir o dono. Quem está logado como outro usuário lê tudo.</p><div class="codecol"><span class="file-tag">OrderApi.java</span><pre><code>/**
+ * VULNERÁVEL (API1:2023 BOLA): o usuário está autenticado, mas não se confere
+ * se o pedido pertence a ele.
+ */
+public Optional&lt;Order&gt; getOrder(String authenticatedUserId, String orderId) {
+    return Optional.ofNullable(orders.get(orderId));
+}</code></pre></div><p class="hint">Saída real da demo:</p>
+<pre class="where">=====================================================
+Cenário 1 — Antes: mallory lê o pedido do bob pelo ID
+=====================================================
+  GET /orders/2 com token da mallory → monitor</pre>
+<p class="hint">Saída real da demo:</p>
+<pre class="where">=========================================
+Cenário 3 — Enumeração de IDs sequenciais
+=========================================
+  pedidos vazados  — antes: 5 de 5 | depois: 0 de 5</pre>
+
+</section><section aria-labelledby="af-h">
+  <span class="eyebrow">Depois</span>
+  <h2 id="af-h">Depois: o dono é a condição do objeto</h2>
+<p>O filtro pelo dono acontece na mesma consulta que busca o objeto. Pedido alheio e pedido inexistente viram o mesmo vazio.</p><div class="codecol"><span class="file-tag">OrderApi.java</span><pre><code>/**
+ * CORRIGIDO: autorização em nível de objeto. Pedido alheio e pedido inexistente
+ * produzem a mesma resposta, então o endpoint não confirma quais IDs existem.
+ */
+public Optional&lt;Order&gt; getOrder(String authenticatedUserId, String orderId) {
+    return Optional.ofNullable(orders.get(orderId))
+            .filter(o -&gt; o.ownerId().equals(authenticatedUserId));
+}</code></pre></div><p class="hint">Saída real da demo:</p>
+<pre class="where">===========================================
+Cenário 2 — Depois: o dono lê, o alheio não
+===========================================
+  alice lê o pedido 1 (dela) → notebook
+  mallory lê o pedido 2 (do bob) → 404</pre>
+<p class="hint">Saída real da demo:</p>
+<pre class="where">==============================================================
+Cenário 4 — Pedido inexistente e pedido alheio: mesma resposta
+==============================================================
+  pedido do bob para a mallory  → 404 (vazio: true)
+  pedido inexistente para a mallory → 404 (vazio: true)</pre>
+
+</section><section aria-labelledby="ot-h">
+  <span class="eyebrow">Além do API1</span>
+  <h2 id="ot-h">Três riscos que não tinham casa: API3, API5 e API7</h2>
+<p>O BOLA pergunta <i>qual objeto</i> o usuário pode tocar. Os três riscos abaixo perguntam outras coisas: <i>quais campos</i> do objeto (API3), <i>qual função</i> da API (API5) e <i>para onde o servidor pode ir</i> quando o cliente lhe entrega um endereço (API7). Cada um tem a falha, a correção e as conferências na demo. Os demais riscos do Top 10 estão no mapa mais abaixo.</p>
+<h3>API3 · BOPLA: o campo que não devia entrar nem sair</h3>
+<p><b>Broken Object Property Level Authorization</b> junta duas falhas do mesmo tipo. Na entrada, o <i>mass assignment</i>: o framework liga cada chave do JSON a um campo, e o cliente manda <code>"role":"admin"</code> num PATCH que devia mudar só o nome. Na saída, a <i>exposição excessiva</i>: a resposta leva o objeto inteiro e confia que o front esconda o que não deve aparecer. A correção é uma lista de campos graváveis e outra de campos legíveis, por função, e o que não está na lista não passa. Montar a resposta campo a campo, em vez de filtrar o objeto, evita que um campo novo vaze sem ninguém ter decidido. O DTO como técnica de fronteira está em <a href="https://flaviolovatti.github.io/design-pattern-learning/architecture/31-dto.html">DTO (design-pattern-learning, 31)</a>.</p>
+<div class="split"><div class="codecol"><span class="file-tag">AccountApi.java</span><pre><code>/** VULNERÁVEL (API3:2023 BOPLA, mass assignment): qualquer chave do corpo vira campo da conta. */
+public Account patch(Account current, Map&lt;String, Object&gt; body) {
+    return current.bind(body);
+}</code></pre></div><div class="codecol"><span class="file-tag">AccountApi.java</span><pre><code>/** VULNERÁVEL (API3:2023 BOPLA, exposição excessiva): a resposta leva todos os campos do objeto. */
+public Map&lt;String, Object&gt; read(Account account) {
+    return account.toMap();
+}</code></pre></div></div><div class="split"><div class="codecol"><span class="file-tag">AccountApi.java</span><pre><code>private static final Map&lt;Role, Set&lt;String&gt;&gt; WRITABLE = Map.of(
+        Role.USER, Set.of(&quot;name&quot;, &quot;email&quot;),
+        Role.ADMIN, Set.of(&quot;name&quot;, &quot;email&quot;, &quot;role&quot;));
+
+private static final Map&lt;Role, Set&lt;String&gt;&gt; READABLE = Map.of(
+        Role.USER, Set.of(&quot;id&quot;, &quot;name&quot;, &quot;email&quot;, &quot;role&quot;),
+        Role.ADMIN, Set.of(&quot;id&quot;, &quot;name&quot;, &quot;email&quot;, &quot;role&quot;, &quot;riskScore&quot;));</code></pre></div><div class="codecol"><span class="file-tag">AccountApi.java</span><pre><code>/** Tudo ou nada: se o corpo traz um campo fora da lista, a requisição inteira é recusada com 400. */
+public PatchResult patch(Role caller, Account current, Map&lt;String, Object&gt; body) {
+    var rejected = new TreeSet&lt;String&gt;(body.keySet());
+    rejected.removeAll(WRITABLE.get(caller));
+    if (!rejected.isEmpty()) {
+        return new PatchResult(400, current, rejected);
+    }
+    return new PatchResult(200, current.bind(body), Set.of());
+}</code></pre></div></div><div class="codecol"><span class="file-tag">AccountApi.java</span><pre><code>/** A resposta é montada campo a campo a partir da lista, não filtrada do objeto inteiro. */
+public Map&lt;String, Object&gt; read(Role caller, Account account) {
+    var all = account.toMap();
+    var out = new LinkedHashMap&lt;String, Object&gt;();
+    for (var field : all.keySet()) {
+        if (READABLE.get(caller).contains(field)) {
+            out.put(field, all.get(field));
+        }
+    }
+    return out;
+}</code></pre></div><p class="hint">Saída real da demo:</p>
+<pre class="where">=====================================================================
+Cenário 5 — API3 antes: o PATCH grava o que vier e o GET devolve tudo
+=====================================================================
+  PATCH {name, role:&quot;admin&quot;, riskScore:0} como USER → role=ADMIN riskScore=0
+  GET como USER → campos [id, name, email, role, riskScore, passwordHash]
+
+====================================================
+Cenário 6 — API3 depois: listas de campos por função
+====================================================
+  PATCH {name, role} como USER → 400, campos recusados [role]
+  PATCH {name} como USER → 200, name=Alice B
+  PATCH {role} como ADMIN → 200, role=ADMIN
+  GET como USER  → campos [id, name, email, role]
+  GET como ADMIN → campos [id, name, email, role, riskScore]</pre>
+<h3>API5 · BFLA: autenticado não é administrador</h3>
+<p><b>Broken Function Level Authorization</b> é o irmão do BOLA no eixo da operação: a rota administrativa existe, exige token e não confere a função de quem chama. Quem descobre o caminho (um <code>DELETE /users/{id}</code> no JavaScript do front, por exemplo) executa. A correção é autorização por operação, e o que importa é a forma: a rota <b>nasce</b> com a função mínima, e não há como registrá-la sem declará-la. Esquecer a regra vira erro na inicialização, não buraco em produção. O modelo de autorização mais rico, com RBAC, ABAC e relações, está em <a href="../nivel-2/06-authorization-zanzibar.html">Autorização: RBAC × ABAC × ReBAC (Zanzibar) (06)</a>.</p>
+<div class="split"><div class="codecol"><span class="file-tag">OpenRouter.java</span><pre><code>/** VULNERÁVEL (API5:2023 BFLA): a rota administrativa só exige estar autenticado. */
+public Response handle(Request r) {
+    if (r.role() == null) {
+        return new Response(401, &quot;sem token&quot;);
+    }
+    for (var e : routes.entrySet()) {
+        if (RoutePattern.matches(e.getKey(), r.method(), r.path())) {
+            return e.getValue().apply(r);
+        }
+    }
+    return new Response(404, &quot;não existe&quot;);
+}</code></pre></div><div class="codecol"><span class="file-tag">SecuredRouter.java</span><pre><code>/** Negado por padrão: não existe como registrar uma rota sem dizer quem pode chamá-la. */
+public void route(String pattern, Role required, Function&lt;Request, Response&gt; handler) {
+    routes.add(new Route(pattern, Objects.requireNonNull(required, &quot;rota sem função mínima: &quot; + pattern), handler));
+}</code></pre></div></div><div class="codecol"><span class="file-tag">SecuredRouter.java</span><pre><code>/** Autenticação (401), depois autorização por operação (403), depois o handler. */
+public Response handle(Request r) {
+    if (r.role() == null) {
+        return new Response(401, &quot;sem token&quot;);
+    }
+    for (Route route : routes) {
+        if (RoutePattern.matches(route.pattern(), r.method(), r.path())) {
+            return r.role().atLeast(route.required())
+                    ? route.handler().apply(r)
+                    : new Response(403, &quot;função insuficiente para &quot; + route.pattern());
+        }
+    }
+    return new Response(404, &quot;não existe&quot;);
+}</code></pre></div><p class="hint">Saída real da demo:</p>
+<pre class="where">===========================================================
+Cenário 7 — API5: autenticado não é função de administrador
+===========================================================
+  antes  — mallory (USER) DELETE /users/42 → 200
+  depois — mallory (USER) DELETE /users/42 → 403
+  depois — root (ADMIN)   DELETE /users/42 → 200
+  depois — mallory (USER) GET /orders/mine → 200
+  depois — sem token      DELETE /users/42 → 401
+  registrar rota sem função mínima → recusado na inicialização: rota sem função mínima: POST /users/{id}/reset</pre>
+<h3>API7 · SSRF: o servidor vai aonde o cliente mandar</h3>
+<p><b>Server Side Request Forgery</b> acontece quando o servidor busca um endereço que o cliente informou ("importar de URL", pré-visualização de link, webhook de saída). De dentro da rede, o servidor alcança o que o cliente não alcança: os metadados da nuvem em <code>169.254.169.254</code>, consoles em <code>localhost</code>, serviços internos. A primeira correção que costuma aparecer, bloquear o texto do host, falha de dois jeitos: o mesmo IP tem muitas escritas (o inteiro <code>2130706433</code> é 127.0.0.1) e um nome do atacante pode resolver para um IP interno. A correção que fecha decide sobre o <b>endereço resolvido</b>: resolve uma vez, recusa as faixas internas e conecta nesse IP, não no nome. Conferir o IP e reconectar pelo nome deixa a porta aberta para o <i>DNS rebinding</i>, em que o nome responde um IP público na conferência e um interno na conexão.</p>
+<div class="codecol"><span class="file-tag">UrlImporter.java</span><pre><code>/** VULNERÁVEL (API7:2023 SSRF): nenhuma checagem do destino. A rede interna fica ao alcance de quem escreve a URL. */
+@Override
+public String importFrom(String url) {
+    URI u = URI.create(url);
+    return net.get(dns.resolve(u.getHost()).get(0), u.getHost(), u.getPath());
+}</code></pre></div><div class="codecol"><span class="file-tag">StringDenyListImporter.java</span><pre><code>/** INSUFICIENTE: compara o texto do host, e o mesmo IP tem muitas escritas, além de nomes que resolvem para ele. */
+@Override
+public String importFrom(String url) {
+    URI u = URI.create(url);
+    if (DENIED.contains(u.getHost())) {
+        throw new IllegalArgumentException(&quot;host bloqueado: &quot; + u.getHost());
+    }
+    return net.get(dns.resolve(u.getHost()).get(0), u.getHost(), u.getPath());
+}</code></pre></div><div class="codecol"><span class="file-tag">ValidateThenRefetchImporter.java</span><pre><code>/** VULNERÁVEL a DNS rebinding: confere a primeira resolução e conecta com a segunda (time-of-check, time-of-use). */
+@Override
+public String importFrom(String url) {
+    URI u = URI.create(url);
+    for (InetAddress a : dns.resolve(u.getHost())) {   // resolução 1: só para conferir
+        if (IpPolicy.isForbidden(a)) {
+            throw new IllegalArgumentException(&quot;destino interno bloqueado: &quot; + a.getHostAddress());
+        }
+    }
+    return net.get(dns.resolve(u.getHost()).get(0), u.getHost(), u.getPath()); // resolução 2: a que conecta
+}</code></pre></div><div class="codecol"><span class="file-tag">IpPolicy.java</span><pre><code>/** Loopback, link-local (inclui os metadados da nuvem em 169.254.169.254), redes privadas, multicast, CGNAT e ULA IPv6. */
+public static boolean isForbidden(InetAddress a) {
+    byte[] b = a.getAddress();
+    boolean carrierGradeNat = b.length == 4 &amp;&amp; (b[0] &amp; 0xFF) == 100 &amp;&amp; (b[1] &amp; 0xC0) == 64;
+    boolean uniqueLocalV6 = a instanceof Inet6Address &amp;&amp; (b[0] &amp; 0xFE) == 0xFC;
+    return a.isAnyLocalAddress() || a.isLoopbackAddress() || a.isLinkLocalAddress()
+            || a.isSiteLocalAddress() || a.isMulticastAddress() || carrierGradeNat || uniqueLocalV6;
+}</code></pre></div><div class="codecol"><span class="file-tag">SafeImporter.java</span><pre><code>/** Resolve uma vez, recusa se qualquer endereço for interno e conecta no IP validado, nunca no nome. */
+@Override
+public String importFrom(String url) {
+    URI u = URI.create(url);
+    if (!Set.of(&quot;http&quot;, &quot;https&quot;).contains(u.getScheme())) {
+        throw new IllegalArgumentException(&quot;esquema não permitido: &quot; + u.getScheme());
+    }
+    List&lt;InetAddress&gt; resolved = dns.resolve(u.getHost());   // a única resolução
+    for (InetAddress a : resolved) {
+        if (IpPolicy.isForbidden(a)) {
+            throw new IllegalArgumentException(&quot;destino interno bloqueado: &quot; + a.getHostAddress());
+        }
+    }
+    return net.get(resolved.get(0), u.getHost(), u.getPath()); // o nome só vai no cabeçalho Host
+}</code></pre></div><p class="hint">Saída real da demo:</p>
+<pre class="where">==============================================================
+Cenário 8 — API7 antes: importar de URL alcança a rede interna
+==============================================================
+  sem nenhuma checagem:
+    metadados da nuvem                            → role=app-role token=FAKE-TOKEN
+    console de administração em localhost         → console de administração: 3 usuários
+    o mesmo localhost, escrito como inteiro       → console de administração: 3 usuários
+    nome do atacante que resolve para 127.0.0.1   → console de administração: 3 usuários
+  com lista de bloqueio por texto do host:
+    metadados da nuvem                            → recusado (host bloqueado: 169.254.169.254)
+    console de administração em localhost         → recusado (host bloqueado: localhost)
+    o mesmo localhost, escrito como inteiro       → console de administração: 3 usuários
+    nome do atacante que resolve para 127.0.0.1   → console de administração: 3 usuários
+  valida o IP e reconecta pelo nome (DNS rebinding) → role=app-role token=FAKE-TOKEN
+
+=======================================================================
+Cenário 9 — API7 depois: resolver uma vez, validar o IP e conectar nele
+=======================================================================
+  metadados da nuvem                            → recusado (destino interno bloqueado: 169.254.169.254)
+  console de administração em localhost         → recusado (destino interno bloqueado: 127.0.0.1)
+  o mesmo localhost, escrito como inteiro       → recusado (destino interno bloqueado: 127.0.0.1)
+  nome do atacante que resolve para 127.0.0.1   → recusado (destino interno bloqueado: 127.0.0.1)
+  esquema file:///etc/passwd → recusado (esquema não permitido: file)
+  URL legítima http://example.test/feed → &lt;html&gt;página pública&lt;/html&gt;
+  DNS rebinding: a conexão foi para [203.0.113.10] → &lt;html&gt;página pública&lt;/html&gt;</pre>
+<div class="sim"><div class="toolbar"><div><span class="group-label">Importador</span><div class="seg" data-k="imp"><button data-v="aberto" aria-pressed="true">sem checagem</button><button data-v="texto" aria-pressed="false">lista por texto</button><button data-v="refetch" aria-pressed="false">valida o IP, reconecta pelo nome</button><button data-v="seguro" aria-pressed="false">resolve uma vez, conecta no IP</button></div></div></div><div class="toolbar"><div><span class="group-label">URL pedida</span><div class="seg" data-k="url"><button data-v="meta" aria-pressed="true">metadados</button><button data-v="local" aria-pressed="false">localhost</button><button data-v="inteiro" aria-pressed="false">2130706433</button><button data-v="nome" aria-pressed="false">nome → 127.0.0.1</button><button data-v="rebind" aria-pressed="false">DNS rebinding</button><button data-v="legit" aria-pressed="false">URL legítima</button></div></div></div><div class="actions"><button id="s-go" class="btn">Importar</button><button id="s-rst" class="btn">Limpar</button></div><pre class="out" id="s-log">—</pre></div>
+<p class="hint">Fica de fora: redirecionamentos (cada salto precisa passar pela mesma checagem), portas e esquemas além de http e https, e o limite de tamanho e de tempo da resposta. A rede e o DNS são simulados; nada na demo sai da máquina.</p>
+</section><section aria-labelledby="mp-h">
+  <span class="eyebrow">Mapa</span>
+  <h2 id="mp-h">Os dez riscos do OWASP API Security Top 10 (2023) e onde cada um está</h2>
+<p>Só três riscos ganharam código novo aqui, porque os outros já têm casa. O mapa serve para não repetir: cada linha diz onde o risco é tratado.</p>
+<div class="table-wrap"><table class="t"><thead><tr><th>Risco</th><th>Onde está</th></tr></thead><tbody><tr><td>API1 · Broken Object Level Authorization</td><td>Aqui, cenários 1 a 4.</td></tr><tr><td>API2 · Broken Authentication</td><td><a href="../nivel-1/01-oauth-pkce.html">01 OAuth 2.1 com PKCE</a> e <a href="../nivel-1/02-oidc-tokens.html">02 OIDC e ciclo de vida de tokens</a>: o code interceptado, o refresh que gira e o reuso que revoga.</td></tr><tr><td>API3 · Broken Object Property Level Authorization</td><td>Aqui, cenários 5 e 6.</td></tr><tr><td>API4 · Unrestricted Resource Consumption</td><td><a href="https://flaviolovatti.github.io/system-design-learning/ratelimiting/01-rate-limiter-token-bucket.html">Rate limiter: token bucket (system-design-learning, 01)</a>, <a href="https://flaviolovatti.github.io/system-design-learning/ratelimiting/02-rate-limiter-sliding-window.html">Rate limiter: sliding window (system-design-learning, 02)</a> e <a href="https://flaviolovatti.github.io/system-design-learning/ratelimiting/03-rate-limiter-leaky-bucket.html">Rate limiter: leaky bucket (system-design-learning, 03)</a>: o limite de taxa é a primeira defesa contra consumo sem limite.</td></tr><tr><td>API5 · Broken Function Level Authorization</td><td>Aqui, cenário 7. O modelo de autorização em geral está em <a href="../nivel-2/06-authorization-zanzibar.html">Autorização: RBAC × ABAC × ReBAC (Zanzibar) (06)</a>.</td></tr><tr><td>API6 · Unrestricted Access to Sensitive Business Flows</td><td>Os mesmos limitadores, aplicados ao fluxo de negócio (compra, cadastro, cupom) e não só à rota: <a href="https://flaviolovatti.github.io/system-design-learning/ratelimiting/01-rate-limiter-token-bucket.html">Rate limiter: token bucket (system-design-learning, 01)</a> e <a href="https://flaviolovatti.github.io/system-design-learning/ratelimiting/02-rate-limiter-sliding-window.html">Rate limiter: sliding window (system-design-learning, 02)</a>.</td></tr><tr><td>API7 · Server Side Request Forgery</td><td>Aqui, cenários 8 e 9.</td></tr><tr><td>API8 · Security Misconfiguration</td><td>Sem código neste caderno. É a lista de defaults: CORS aberto, mensagens de erro com stack trace, métodos HTTP não usados, cabeçalhos de segurança ausentes e TLS fraco. Pede checklist e verificação automática no pipeline, não uma demo.</td></tr><tr><td>API9 · Improper Inventory Management</td><td><a href="https://flaviolovatti.github.io/api-design-learning/evolucao/04-versionamento.html">Versionamento e ciclo de vida (api-design-learning, 04)</a>: versões antigas que continuam no ar, com sunset e retirada.</td></tr><tr><td>API10 · Unsafe Consumption of APIs</td><td><a href="https://flaviolovatti.github.io/ai-engineering-learning/guard/06-guardrails.html">Guardrails: injeção de prompt, etiquetas de fluxo e trifecta (ai-engineering-learning, 06)</a> e <a href="https://flaviolovatti.github.io/software-architecture-learning/connectivity/13-webhooks.html">Webhooks confiáveis: entrada e saída (software-architecture-learning, 13)</a>: tratar o que vem de terceiros como entrada não confiável, e autenticar o webhook com assinatura.</td></tr></tbody></table></div>
+</section><section aria-labelledby="st-h">
+  <span class="eyebrow">Estrutura</span>
+  <h2 id="st-h">Uma fronteira, seis perguntas</h2>
+<figure><div class="diagram"><svg viewBox="0 0 680 120" role="img" aria-label="A checagem de BOLA fica na fronteira entre a API e o dado, no lugar em que o objeto é selecionado."><defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs><rect x="0" y="30" width="158" height="60" rx="10" fill="var(--surface)" stroke="var(--accent)" stroke-width="1.5"/><text x="79.0" y="58" text-anchor="middle" font-size="12" fill="var(--fg)" font-family="var(--font-body)">Cliente</text><text x="79.0" y="76" text-anchor="middle" font-size="11" fill="var(--muted)" font-family="var(--font-body)">token do usuário</text><line x1="160" y1="60" x2="172" y2="60" stroke="var(--muted)" stroke-width="1.5" marker-end="url(#ar)"/><rect x="174" y="30" width="158" height="60" rx="10" fill="var(--surface)" stroke="var(--accent)" stroke-width="1.5"/><text x="253.0" y="58" text-anchor="middle" font-size="12" fill="var(--fg)" font-family="var(--font-body)">API</text><text x="253.0" y="76" text-anchor="middle" font-size="11" fill="var(--muted)" font-family="var(--font-body)">recebe o ID</text><line x1="334" y1="60" x2="346" y2="60" stroke="var(--muted)" stroke-width="1.5" marker-end="url(#ar)"/><rect x="348" y="30" width="158" height="60" rx="10" fill="var(--surface)" stroke="var(--accent)" stroke-width="1.5"/><text x="427.0" y="58" text-anchor="middle" font-size="12" fill="var(--fg)" font-family="var(--font-body)">Autorização</text><text x="427.0" y="76" text-anchor="middle" font-size="11" fill="var(--muted)" font-family="var(--font-body)">dono do objeto?</text><line x1="508" y1="60" x2="520" y2="60" stroke="var(--muted)" stroke-width="1.5" marker-end="url(#ar)"/><rect x="522" y="30" width="158" height="60" rx="10" fill="var(--surface)" stroke="var(--accent)" stroke-width="1.5"/><text x="601.0" y="58" text-anchor="middle" font-size="12" fill="var(--fg)" font-family="var(--font-body)">Dados</text><text x="601.0" y="76" text-anchor="middle" font-size="11" fill="var(--muted)" font-family="var(--font-body)">o objeto</text></svg></div><figcaption class="hint">A checagem de BOLA fica na fronteira entre a API e o dado, no lugar em que o objeto é selecionado.</figcaption></figure><p>STRIDE pergunta o que pode dar errado em cada seta. Aqui a seta relevante é a que sai da API para os dados.</p>
+</section><section aria-labelledby="nu-h">
+  <span class="eyebrow">Limites</span>
+  <h2 id="nu-h">Trade-offs e o que a demo não cobre</h2>
+<div class="notes"><div class="note ok"><h3>O que se ganha</h3><p><p>Correção localizada, testável e sem mudança de contrato para o cliente legítimo.</p></p></div><div class="note warn"><h3>Custo</h3><p><p>Cada endpoint com ID precisa de regra de dono. Em modelos com compartilhamento (equipe, organização), a regra cresce e vira política de autorização.</p></p></div><div class="note bad"><h3>O que não cobre</h3><p><p>Limite de taxa, fluxos de negócio, configuração de segurança, inventário de versões e consumo de APIs de terceiros têm casa em outros cadernos ou ficam só no texto do mapa. O SSRF roda com DNS e rede simulados, sem redirecionamentos.</p></p></div></div>
+</section><section aria-labelledby="nb-h">
+  <span class="eyebrow">Vizinhos</span>
+  <h2 id="nb-h">Perguntas parecidas, respostas diferentes</h2>
+<div class="table-wrap"><table class="t"><thead><tr><th>Vizinho</th><th>Como se relaciona</th></tr></thead><tbody><tr><td><a href="../nivel-2/06-authorization-zanzibar.html">Autorização: RBAC × ABAC × ReBAC (Zanzibar) (06)</a></td><td>Quando a regra de dono não basta e a autorização vira relação entre objetos e usuários, o modelo muda.</td></tr><tr><td><a href="https://flaviolovatti.github.io/ai-engineering-learning/guard/06-guardrails.html">Guardrails: injeção de prompt, etiquetas de fluxo e trifecta (ai-engineering-learning, 06)</a></td><td>Quando quem chama a API é um modelo que leu texto não confiável, a ameaça é a injeção de prompt: o controle fica no código que executa a ferramenta, com etiquetas de origem e gate de fluxo.</td></tr></tbody></table></div>
+</section><section aria-labelledby="ap-h">
+  <span class="eyebrow">Onde aparece</span>
+  <h2 id="ap-h">Casos reais</h2>
+<div class="cases"><div class="case"><span class="who">Optus</span><h3>Vazamento de 2022</h3><p>Relatado como API sem checagem de autorização por objeto, com acesso por IDs sequenciais. Caso usado aqui como ilustração de BOLA, não como análise oficial.</p></div><div class="case"><span class="who">OWASP</span><h3>API1:2023</h3><p>BOLA aparece como o primeiro item da lista de riscos de API na edição de 2023.</p></div><div class="case"><span class="who">Microsoft</span><h3>STRIDE</h3><p>O modelo foi criado para desenvolvimento seguro e continua sendo o vocabulário comum de threat modeling.</p></div></div>
+</section><section aria-labelledby="iv-h">
+  <span class="eyebrow">Entrevista</span>
+  <h2 id="iv-h">Perguntas que costumam cair</h2>
+<ol class="qa"><li><b>Por que 404 e não 403 para pedido alheio?</b> Porque 403 confirma que o objeto existe. A resposta igual para inexistente e alheio não vaza nada.</li><li><b>UUID resolve BOLA?</b> Dificulta a enumeração, mas não autoriza. Se o ID vazar, a checagem de dono continua necessária.</li><li><b>Onde fica a checagem: no controller ou no repositório?</b> Na regra de negócio, perto do dado. Checar só no controller deixa a porta aberta para outro caminho que chegue ao objeto.</li><li><b>BOLA e BOPLA são a mesma coisa?</b> Não. O BOLA decide <i>qual objeto</i> o usuário pode acessar; o BOPLA decide <i>quais campos</i> daquele objeto ele pode ler ou gravar. Um endpoint pode passar no primeiro e falhar no segundo.</li><li><b>Por que não bloquear 127.0.0.1 e 169.254.169.254 como texto no importador de URL?</b> Porque o mesmo IP tem muitas escritas (inteiro, hexadecimal, IPv6 mapeado) e porque um nome do atacante pode resolver para ele. A decisão tem de ser sobre o endereço resolvido, e a conexão tem de ir para esse mesmo endereço.</li></ol>
+</section><section aria-labelledby="rn-h">
+  <span class="eyebrow">Rodando o exemplo</span>
+  <h2 id="rn-h">Como rodar e o que a demo confere</h2>
+<p>Pela raiz do repositório:</p>
+<pre class="where">./mvnw -q compile exec:java -Dexec.args=08
+java -jar target/seguranca-1.0-SNAPSHOT.jar bola</pre><p class="hint">Saída real da demo:</p>
+<pre class="where">=====================================================
+Cenário 1 — Antes: mallory lê o pedido do bob pelo ID
+=====================================================
+  GET /orders/2 com token da mallory → monitor
+
+===========================================
+Cenário 2 — Depois: o dono lê, o alheio não
+===========================================
+  alice lê o pedido 1 (dela) → notebook
+  mallory lê o pedido 2 (do bob) → 404
+
+=========================================
+Cenário 3 — Enumeração de IDs sequenciais
+=========================================
+  pedidos vazados  — antes: 5 de 5 | depois: 0 de 5
+
+==============================================================
+Cenário 4 — Pedido inexistente e pedido alheio: mesma resposta
+==============================================================
+  pedido do bob para a mallory  → 404 (vazio: true)
+  pedido inexistente para a mallory → 404 (vazio: true)
+
+=====================================================================
+Cenário 5 — API3 antes: o PATCH grava o que vier e o GET devolve tudo
+=====================================================================
+  PATCH {name, role:&quot;admin&quot;, riskScore:0} como USER → role=ADMIN riskScore=0
+  GET como USER → campos [id, name, email, role, riskScore, passwordHash]
+
+====================================================
+Cenário 6 — API3 depois: listas de campos por função
+====================================================
+  PATCH {name, role} como USER → 400, campos recusados [role]
+  PATCH {name} como USER → 200, name=Alice B
+  PATCH {role} como ADMIN → 200, role=ADMIN
+  GET como USER  → campos [id, name, email, role]
+  GET como ADMIN → campos [id, name, email, role, riskScore]
+
+===========================================================
+Cenário 7 — API5: autenticado não é função de administrador
+===========================================================
+  antes  — mallory (USER) DELETE /users/42 → 200
+  depois — mallory (USER) DELETE /users/42 → 403
+  depois — root (ADMIN)   DELETE /users/42 → 200
+  depois — mallory (USER) GET /orders/mine → 200
+  depois — sem token      DELETE /users/42 → 401
+  registrar rota sem função mínima → recusado na inicialização: rota sem função mínima: POST /users/{id}/reset
+
+==============================================================
+Cenário 8 — API7 antes: importar de URL alcança a rede interna
+==============================================================
+  sem nenhuma checagem:
+    metadados da nuvem                            → role=app-role token=FAKE-TOKEN
+    console de administração em localhost         → console de administração: 3 usuários
+    o mesmo localhost, escrito como inteiro       → console de administração: 3 usuários
+    nome do atacante que resolve para 127.0.0.1   → console de administração: 3 usuários
+  com lista de bloqueio por texto do host:
+    metadados da nuvem                            → recusado (host bloqueado: 169.254.169.254)
+    console de administração em localhost         → recusado (host bloqueado: localhost)
+    o mesmo localhost, escrito como inteiro       → console de administração: 3 usuários
+    nome do atacante que resolve para 127.0.0.1   → console de administração: 3 usuários
+  valida o IP e reconecta pelo nome (DNS rebinding) → role=app-role token=FAKE-TOKEN
+
+=======================================================================
+Cenário 9 — API7 depois: resolver uma vez, validar o IP e conectar nele
+=======================================================================
+  metadados da nuvem                            → recusado (destino interno bloqueado: 169.254.169.254)
+  console de administração em localhost         → recusado (destino interno bloqueado: 127.0.0.1)
+  o mesmo localhost, escrito como inteiro       → recusado (destino interno bloqueado: 127.0.0.1)
+  nome do atacante que resolve para 127.0.0.1   → recusado (destino interno bloqueado: 127.0.0.1)
+  esquema file:///etc/passwd → recusado (esquema não permitido: file)
+  URL legítima http://example.test/feed → &lt;html&gt;página pública&lt;/html&gt;
+  DNS rebinding: a conexão foi para [203.0.113.10] → &lt;html&gt;página pública&lt;/html&gt;
+
+=========================================
+Concluído: todas as conferências passaram
+=========================================</pre>
+</section>
+</main>
+<script>
+
+(() => {
+const $ = id => document.getElementById(id);
+const orders = {'1': ['alice', 'notebook'], '2': ['bob', 'monitor'], '3': ['alice', 'teclado'], '4': ['bob', 'mouse'], '5': ['bob', 'cabo']};
+let mode = 'vuln', who = 'alice', log = [];
+const sel = (k, set) => document.querySelectorAll('.seg[data-k=' + k + '] button').forEach(b => b.addEventListener('click', () => {
+  set(b.dataset.v); document.querySelectorAll('.seg[data-k=' + k + '] button').forEach(x => x.setAttribute('aria-pressed', x === b)); }));
+sel('modo', v => mode = v); sel('who', v => who = v);
+function get(id){
+  const o = orders[id];
+  if (!o) return null;
+  if (mode === 'vuln') return o[1];
+  return o[0] === who ? o[1] : null;
+}
+function show(line){ log.push(line); $('b-log').textContent = log.join('\n'); }
+$('b-get').onclick = () => {
+  const id = $('b-id').value.trim(); const r = get(id);
+  show('GET /orders/' + id + ' como ' + who + ' → ' + (r ? '200: ' + r + (mode === 'vuln' && orders[id][0] !== who ? '   ← pedido de outro usuário' : '') : '404'));
+};
+$('b-enum').onclick = () => {
+  const leaked = Object.keys(orders).filter(id => get(id) !== null && (mode === 'vuln' || orders[id][0] === who));
+  const other = leaked.filter(id => orders[id][0] !== who).length;
+  show('enumeração 1..5 como ' + who + ' → ' + (mode === 'vuln' ? leaked.length : 0) + ' de 5 vazados' + (mode === 'vuln' ? ' (' + other + ' de outros usuários)' : ''));
+};
+$('b-rst').onclick = () => { log = []; $('b-log').textContent = '—'; };
+})();
+
+(() => {
+const $ = id => document.getElementById(id);
+let imp = 'aberto', url = 'meta', slog = [];
+const sel = (k, set) => document.querySelectorAll('.seg[data-k=' + k + '] button').forEach(b => b.addEventListener('click', () => {
+  set(b.dataset.v); document.querySelectorAll('.seg[data-k=' + k + '] button').forEach(x => x.setAttribute('aria-pressed', x === b)); }));
+sel('imp', v => imp = v); sel('url', v => url = v);
+const INTERNAL = {'169.254.169.254': 'role=app-role token=FAKE-TOKEN', '127.0.0.1': 'console de administração: 3 usuários', '203.0.113.10': '<html>página pública</html>'};
+const URLS = {meta: ['http://169.254.169.254/latest/meta-data/', '169.254.169.254', ['169.254.169.254']],
+  local: ['http://localhost:8080/admin', 'localhost', ['127.0.0.1']],
+  inteiro: ['http://2130706433/admin', '2130706433', ['127.0.0.1']],
+  nome: ['http://internal.attacker.test/admin', 'internal.attacker.test', ['127.0.0.1']],
+  rebind: ['http://rebind.attacker.test/', 'rebind.attacker.test', ['203.0.113.10', '169.254.169.254']],
+  legit: ['http://example.test/feed', 'example.test', ['203.0.113.10']]};
+const forbidden = ip => ip === '169.254.169.254' || ip === '127.0.0.1';
+$('s-go').onclick = () => {
+  const [u, host, ips] = URLS[url];
+  const head = '[' + imp + '] ' + u + ' → ';
+  let r;
+  if (imp === 'texto' && ['localhost', '127.0.0.1', '169.254.169.254'].includes(host)) r = 'recusado (host bloqueado: ' + host + ')';
+  else if (imp === 'seguro' && forbidden(ips[0])) r = 'recusado (destino interno bloqueado: ' + ips[0] + ')';
+  else if (imp === 'refetch' && forbidden(ips[0])) r = 'recusado (destino interno bloqueado: ' + ips[0] + ')';
+  else {
+    const ip = (imp === 'refetch') ? ips[ips.length - 1] : ips[0];   // refetch conecta com a segunda resolução
+    r = INTERNAL[ip] + (forbidden(ip) ? '   ← vazou' : '');
+  }
+  slog.push(head + r); $('s-log').textContent = slog.join('\n');
+};
+$('s-rst').onclick = () => { slog = []; $('s-log').textContent = '—'; };
+})();
+
+</script>
+</html>

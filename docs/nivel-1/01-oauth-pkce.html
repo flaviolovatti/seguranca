@@ -1,0 +1,269 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>OAuth 2.1 com PKCE</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;600&family=Space+Grotesk:wght@500;700&display=swap">
+<link rel="stylesheet" href="../assets/caderno.css">
+<style>
+/* Tokens de cor: mesmos valores do caderno de API, nas duas variantes de tema. */
+:root { --bg: #F2F5F8; --surface: #FFFFFF; --fg: #16202A; --muted: #556575; --line: #D3DCE5; --accent: #0F6E7A; --accent-soft: #DDF0F2; --ok: #1B8656; --ok-soft: #DDF1E6; --warn: #A86A00; --warn-soft: #F8EBCF; --bad: #C13838; --bad-soft: #F8E0E0; --code-bg: #E7EDF3; }
+:root[data-theme="dark"] {
+  --bg: #0F151B; --surface: #172029; --fg: #E3EAF1; --muted: #98A8B8; --line: #2B3946;
+  --accent: #5CC6D3; --accent-soft: #12303A; --ok: #3EC085; --ok-soft: #12301F;
+  --warn: #E8B04A; --warn-soft: #3A2C10; --bad: #F26B6B; --bad-soft: #3A1717; --code-bg: #121A22;
+  color-scheme: dark;
+}
+.btn { font: inherit; padding: 7px 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); color: var(--fg); cursor: pointer; }
+.btn:hover { border-color: var(--accent); }
+.btn.on { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.out { font-family: var(--font-mono); font-size: 0.8rem; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--code-bg); border-radius: 8px; padding: 10px 12px; margin: 0; }
+.ids { display: flex; flex-wrap: wrap; gap: 4px; font-family: var(--font-mono); font-size: 0.8rem; }
+.ids span { padding: 1px 7px; border-radius: 6px; background: var(--code-bg); }
+.ids span.bad { background: var(--bad-soft); color: var(--bad); }
+.ids span.ok { background: var(--ok-soft); color: var(--ok); }
+.gate { display: flex; justify-content: space-between; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 0.9rem; }
+.gate b { font-family: var(--font-mono); }
+.gate.ok b { color: var(--ok); } .gate.bad b { color: var(--bad); }
+.idx-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; }
+.idx-card { display: flex; flex-direction: column; gap: 6px; padding: 16px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; text-decoration: none; color: var(--fg); }
+.idx-card:hover { border-color: var(--accent); }
+.idx-card span:last-child { color: var(--muted); font-size: 0.9rem; }
+.qa li { margin-bottom: 10px; }
+.field { display: flex; flex-direction: column; gap: 4px; font-size: 0.85rem; color: var(--muted); }
+.field input { width: 260px; }
+</style>
+<main>
+<header style="display:flex;flex-direction:column;gap:14px">
+  <nav class="series" aria-label="Exemplos">
+    <a href="../index.html">índice</a>
+    <a href="01-oauth-pkce.html" aria-current="page">01 OAuth 2.1 com PKCE</a>
+    <a href="02-oidc-tokens.html">02 OIDC e ciclo de vida de tokens</a>
+    <a href="03-jwt-jwks.html">03 JWT assimétrico com JWKS</a>
+    <a href="04-session-vs-jwt.html">04 Autenticação: sessão × JWT</a>
+    <a href="../nivel-2/05-mtls-zero-trust.html">05 mTLS e zero trust</a>
+    <a href="../nivel-2/06-authorization-zanzibar.html">06 Autorização: RBAC × ABAC × ReBAC (Zanzibar)</a>
+    <a href="../nivel-3/07-envelope-encryption.html">07 Segredos e chaves: envelope encryption</a>
+    <a href="../nivel-3/08-stride-owasp-api.html">08 STRIDE e OWASP API Top 10</a>
+    <a href="../nivel-3/09-supply-chain.html">09 Cadeia de suprimentos: SBOM e SLSA</a>
+  </nav>
+  <span class="eyebrow">01 · Nível 1 · Identidade</span>
+  <h1>OAuth 2.1 com PKCE</h1>
+  <p class="lede">O code de autorização que vaza pela URL de redirect deixa de valer sem a prova de posse do verifier: é isso que o PKCE faz.</p>
+</header>
+<section aria-labelledby="ex-h">
+  <span class="eyebrow">Explicação</span>
+  <h2 id="ex-h">O que é, o problema que resolve e quando usar</h2>
+<p>Authorization code flow é o fluxo que o app usa para trocar um código temporário, recebido no redirect, por tokens. O problema: em apps públicos (mobile, SPA, desktop) não existe segredo de cliente, e o code trafega pela URL de redirect, que pode ser lido por outro app registrado no mesmo esquema de URL ou anotado em logs e histórico. Quem pegar o code troca por token.</p><p><b>PKCE</b> (RFC 7636) resolve isso com um segredo efêmero por tentativa: o app gera um <code>code_verifier</code> aleatório, envia só o <code>code_challenge = BASE64URL(SHA256(verifier))</code> na autorização e apresenta o verifier na troca. O code interceptado não vale sem o verifier, que nunca sai do dispositivo.</p><p>O OAuth 2.1 (ainda um rascunho do IETF) torna o PKCE obrigatório para todos os clientes de código de autorização, exige <code>S256</code> e remove o implicit grant e o password grant. A mesma linha aparece no Security BCP do OAuth 2.0, publicado como RFC 9700 em janeiro de 2025.</p><p><b>Quando usar:</b> qualquer cliente público, inclusive apps web com backend, por defesa em profundidade. <b>Quando não usar:</b> não há um caso em que PKCE faça mal; o custo é gerar um verifier e um hash. O trade-off real está em outro lugar: PKCE protege o code, não o token depois de emitido (isso é tema da seção de tokens e DPoP).</p>
+</section><section aria-labelledby="sim-h">
+  <span class="eyebrow">Simulador</span>
+  <h2 id="sim-h">Interceptar o code, com e sem PKCE</h2>
+<p class="hint">Escolha o modo e siga o fluxo. Em "Sem PKCE" o code interceptado basta. Em "Com PKCE", o servidor só troca o code se o verifier apresentado produzir o challenge guardado na autorização. A lógica é a mesma das classes Java; o SHA-256 é real, feito pelo navegador.</p><div class="sim"><div class="toolbar"><div><span class="group-label">Modo</span><div class="seg" data-k="modo"><button data-v="sem" aria-pressed="true">Sem PKCE</button><button data-v="com" aria-pressed="false">Com PKCE</button></div></div></div><div class="actions"><button id="p-login" class="btn">1. App inicia o login</button><button id="p-steal" class="btn">2. Atacante intercepta o code</button><button id="p-legit" class="btn">3. App troca o code</button><button id="p-attack" class="btn">4. Atacante tenta trocar</button><button id="p-rst" class="btn">Reiniciar</button></div><div class="board"><div class="card"><h3>Estado</h3><pre class="out" id="p-state"></pre></div><div class="card"><h3>O que aconteceu</h3><pre class="out" id="p-log"></pre></div></div></div>
+</section><section aria-labelledby="pb-h">
+  <span class="eyebrow">O problema</span>
+  <h2 id="pb-h">Antes: code sem prova de posse</h2>
+<p>Authorization code sem PKCE: o code é o único segredo da troca. Qualquer um que o leia no redirect obtém os tokens. Em apps públicos não há client secret para somar.</p><div class="codecol"><span class="file-tag">UnprotectedFlow.java</span><pre><code>/** VULNERÁVEL: o code é o único segredo da troca. Quem o interceptar obtém o token. */
+public boolean exchange(String code, String clientId) {
+    return codes.remove(code) != null;
+}</code></pre></div><p class="hint">Saída real da demo:</p>
+<pre class="where">=====================================================================
+Cenário 2 — Antes: o code interceptado no redirect basta. Depois: não
+=====================================================================
+
+── antes: authorization code sem PKCE ──────────────────────────
+  atacante troca o code interceptado por token → true
+
+── depois: com PKCE ────────────────────────────────────────────
+  verifier gerado pelo app: 43 caracteres, nunca sai do dispositivo
+  atacante com o code, sem verifier → false
+  cliente legítimo com o verifier    → false</pre>
+
+</section><section aria-labelledby="af-h">
+  <span class="eyebrow">Depois</span>
+  <h2 id="af-h">Depois: o verifier é a prova de posse</h2>
+<p>O servidor guarda o challenge na autorização e só aceita a troca se o verifier, enviado na troca, produzir o mesmo challenge por SHA-256. O code é de uso único e o redirect_uri tem de bater exatamente.</p><div class="split"><div class="codecol"><span class="file-tag">AuthorizationServer.java</span><pre><code>/** Passo 1: usuário já autenticado. Devolve o código de uso único. */
+public String authorize(AuthorizationRequest req) {
+    if (!"S256".equals(req.codeChallengeMethod())) {
+        throw new IllegalArgumentException("code_challenge_method deve ser S256");
+    }
+    if (req.codeChallenge() == null || req.codeChallenge().isBlank()) {
+        throw new IllegalArgumentException("PKCE é obrigatório no OAuth 2.1");
+    }
+    if (!req.redirectUri().equals(registeredRedirectUris.get(req.clientId()))) {
+        throw new IllegalArgumentException("redirect_uri não corresponde ao registrado");
+    }
+    byte[] raw = new byte[32];
+    random.nextBytes(raw);
+    String code = Base64.getUrlEncoder().withoutPadding().encodeToString(raw);
+    pendingCodes.put(code, new Grant(req.clientId(), req.redirectUri(), req.codeChallenge()));
+    return code;
+}</code></pre></div><div class="codecol"><span class="file-tag">AuthorizationServer.java</span><pre><code>/**
+ * Passo 2: troca code + code_verifier por sucesso.
+ * O código é consumido antes de validar: uso único, mesmo em falha.
+ */
+public boolean exchange(String code, String clientId, String redirectUri, String codeVerifier) {
+    if (code == null) {
+        return false;
+    }
+    Grant grant = pendingCodes.remove(code);
+    if (grant == null) {
+        return false;
+    }
+    if (!Pkce.isValidVerifier(codeVerifier)) {
+        return false;
+    }
+    if (!grant.clientId().equals(clientId) || !grant.redirectUri().equals(redirectUri)) {
+        return false;
+    }
+    byte[] computed = Pkce.s256Challenge(codeVerifier).getBytes(StandardCharsets.US_ASCII);
+    byte[] expected = grant.codeChallenge().getBytes(StandardCharsets.US_ASCII);
+    return MessageDigest.isEqual(computed, expected); // comparação em tempo constante
+}</code></pre></div></div><div class="codecol"><span class="file-tag">Pkce.java</span><pre><code>/** code_challenge = BASE64URL(SHA256(code_verifier)) — o método S256. */
+public static String s256Challenge(String verifier) {
+    try {
+        byte[] digest = MessageDigest.getInstance("SHA-256")
+                .digest(verifier.getBytes(StandardCharsets.US_ASCII));
+        return B64URL.encodeToString(digest);
+    } catch (NoSuchAlgorithmException e) {
+        throw new IllegalStateException("SHA-256 indisponível", e);
+    }
+}</code></pre></div><p class="hint">Saída real da demo:</p>
+<pre class="where">==================================================
+Cenário 1 — Vetor oficial da RFC 7636 (Apêndice B)
+==================================================
+  verifier  = dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk
+  challenge = E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM
+
+=====================================================================
+Cenário 2 — Antes: o code interceptado no redirect basta. Depois: não
+=====================================================================
+
+── antes: authorization code sem PKCE ──────────────────────────
+  atacante troca o code interceptado por token → true
+
+── depois: com PKCE ────────────────────────────────────────────
+  verifier gerado pelo app: 43 caracteres, nunca sai do dispositivo
+  atacante com o code, sem verifier → false
+  cliente legítimo com o verifier    → false
+
+=================================
+Cenário 3 — O code é de uso único
+=================================
+  primeira troca → true
+  segunda troca → false</pre>
+
+</section><section aria-labelledby="st-h">
+  <span class="eyebrow">Estrutura</span>
+  <h2 id="st-h">Por que o challenge não vaza nada útil</h2>
+<figure><div class="diagram"><svg viewBox="0 0 680 120" role="img" aria-label="O verifier nunca atravessa o redirect; só o challenge (um hash) vai na autorização."><defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs><rect x="0" y="30" width="158" height="60" rx="10" fill="var(--surface)" stroke="var(--accent)" stroke-width="1.5"/><text x="79.0" y="58" text-anchor="middle" font-size="12" fill="var(--fg)" font-family="var(--font-body)">App</text><text x="79.0" y="76" text-anchor="middle" font-size="11" fill="var(--muted)" font-family="var(--font-body)">gera verifier</text><line x1="160" y1="60" x2="172" y2="60" stroke="var(--muted)" stroke-width="1.5" marker-end="url(#ar)"/><rect x="174" y="30" width="158" height="60" rx="10" fill="var(--surface)" stroke="var(--accent)" stroke-width="1.5"/><text x="253.0" y="58" text-anchor="middle" font-size="12" fill="var(--fg)" font-family="var(--font-body)">Autorização</text><text x="253.0" y="76" text-anchor="middle" font-size="11" fill="var(--muted)" font-family="var(--font-body)">envia challenge</text><line x1="334" y1="60" x2="346" y2="60" stroke="var(--muted)" stroke-width="1.5" marker-end="url(#ar)"/><rect x="348" y="30" width="158" height="60" rx="10" fill="var(--surface)" stroke="var(--accent)" stroke-width="1.5"/><text x="427.0" y="58" text-anchor="middle" font-size="12" fill="var(--fg)" font-family="var(--font-body)">Redirect</text><text x="427.0" y="76" text-anchor="middle" font-size="11" fill="var(--muted)" font-family="var(--font-body)">code no navegador</text><line x1="508" y1="60" x2="520" y2="60" stroke="var(--muted)" stroke-width="1.5" marker-end="url(#ar)"/><rect x="522" y="30" width="158" height="60" rx="10" fill="var(--surface)" stroke="var(--accent)" stroke-width="1.5"/><text x="601.0" y="58" text-anchor="middle" font-size="12" fill="var(--fg)" font-family="var(--font-body)">Troca</text><text x="601.0" y="76" text-anchor="middle" font-size="11" fill="var(--muted)" font-family="var(--font-body)">code + verifier</text></svg></div><figcaption class="hint">O verifier nunca atravessa o redirect; só o challenge (um hash) vai na autorização.</figcaption></figure><p>O challenge é um hash de 256 bits de um valor de 43 a 128 caracteres: quem vê o challenge não recupera o verifier.</p>
+</section><section aria-labelledby="nu-h">
+  <span class="eyebrow">Limites</span>
+  <h2 id="nu-h">Trade-offs e quando não basta</h2>
+<div class="notes"><div class="note ok"><h3>O que PKCE resolve</h3><p><p>Interceptação do code em apps públicos e em redirects com esquema de URL compartilhado.</p></p></div><div class="note warn"><h3>O que PKCE não resolve</h3><p><p>Token roubado depois de emitido, phishing que convence o usuário a autorizar um app falso e XSS no próprio app. Para isso vêm tokens curtos, DPoP e CSP.</p></p></div><div class="note bad"><h3>Erro comum</h3><p><p>Aceitar <code>plain</code> “por compatibilidade”. Com <code>plain</code>, o challenge é o próprio verifier e a proteção desaparece.</p></p></div></div>
+</section><section aria-labelledby="nb-h">
+  <span class="eyebrow">Vizinhos</span>
+  <h2 id="nb-h">Perguntas parecidas, respostas diferentes</h2>
+<div class="table-wrap"><table class="t"><thead><tr><th>Vizinho</th><th>Como se relaciona</th></tr></thead><tbody><tr><td><a href="https://flaviolovatti.github.io/software-architecture-learning/connectivity/16-consent.html">Gestão de consentimento (Open Finance) (software-architecture-learning, 16)</a></td><td>Consentimento do usuário: o PKCE prova quem troca o code; o consentimento prova o que o usuário autorizou.</td></tr><tr><td><a href="04-session-vs-jwt.html">Autenticação: sessão × JWT (04)</a></td><td>Onde o estado da sessão vive depois que os tokens são emitidos.</td></tr></tbody></table></div>
+</section><section aria-labelledby="ap-h">
+  <span class="eyebrow">Onde aparece</span>
+  <h2 id="ap-h">Casos reais</h2>
+<div class="cases"><div class="case"><span class="who">OAuth 2.1</span><h3>Rascunho do IETF</h3><p>PKCE obrigatório para todos os clientes de código; implicit e password grant removidos.</p></div><div class="case"><span class="who">RFC 9700</span><h3>Security BCP do OAuth 2.0</h3><p>Publicado em janeiro de 2025; recomenda PKCE também para clientes confidenciais.</p></div><div class="case"><span class="who">Apps móveis</span><h3>Padrão de mercado</h3><p>Provedores de identidade documentam PKCE como o único fluxo recomendado para apps nativos.</p></div></div>
+</section><section aria-labelledby="iv-h">
+  <span class="eyebrow">Entrevista</span>
+  <h2 id="iv-h">Perguntas que costumam cair</h2>
+<ol class="qa"><li><b>Por que o PKCE existe se o code já é de uso único?</b> Uso único não impede que o atacante troque o code antes do app. PKCE amarra a troca a quem começou o fluxo.</li><li><b>O challenge pode ser plain?</b> Pode, mas não deve. Com plain o challenge é o verifier, então quem lê a autorização lê a prova.</li><li><b>PKCE substitui o client secret?</b> Para clientes públicos, sim, na prática. Para confidenciais, o uso é complementar.</li></ol>
+</section><section aria-labelledby="rn-h">
+  <span class="eyebrow">Rodando o exemplo</span>
+  <h2 id="rn-h">Como rodar e o que a demo confere</h2>
+<p>Pela raiz do repositório:</p>
+<pre class="where">./mvnw -q compile exec:java -Dexec.args=01
+java -jar target/seguranca-1.0-SNAPSHOT.jar pkce</pre><p class="hint">Saída real da demo:</p>
+<pre class="where">==================================================
+Cenário 1 — Vetor oficial da RFC 7636 (Apêndice B)
+==================================================
+  verifier  = dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk
+  challenge = E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM
+
+=====================================================================
+Cenário 2 — Antes: o code interceptado no redirect basta. Depois: não
+=====================================================================
+
+── antes: authorization code sem PKCE ──────────────────────────
+  atacante troca o code interceptado por token → true
+
+── depois: com PKCE ────────────────────────────────────────────
+  verifier gerado pelo app: 43 caracteres, nunca sai do dispositivo
+  atacante com o code, sem verifier → false
+  cliente legítimo com o verifier    → false
+
+=================================
+Cenário 3 — O code é de uso único
+=================================
+  primeira troca → true
+  segunda troca → false
+
+=================================================
+Cenário 4 — redirect_uri precisa bater exatamente
+=================================================
+  rejeitado: redirect_uri não corresponde ao registrado
+
+===============================================================
+Cenário 5 — Método plain e ausência de challenge são rejeitados
+===============================================================
+  plain           → rejeitado
+  sem challenge   → rejeitado
+
+==========================================================
+Cenário 6 — Verifier fora da RFC 7636 é rejeitado na troca
+==========================================================
+  verifier de 5 caracteres → false
+
+=========================================
+Concluído: todas as conferências passaram
+=========================================</pre>
+</section>
+</main>
+<script>
+
+(() => {
+const $ = id => document.getElementById(id);
+const b64u = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+const sha = async s => b64u(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)));
+const rnd = n => b64u(crypto.getRandomValues(new Uint8Array(n)));
+let mode = 'sem', st, n = 0;
+function reset(){ st = {verifier:null, challenge:null, code:null, used:false, stolen:false, log:[]}; render(); }
+function render(){
+  $('p-state').textContent = st.code
+    ? 'code = ' + st.code + (st.used ? ' (consumido)' : ' (válido)') + '\n' +
+      (mode === 'com' ? 'challenge guardado = ' + (st.challenge || '') .slice(0, 16) + '…' : 'sem challenge: o servidor não guarda nada')
+    : 'nenhum code emitido ainda';
+  $('p-log').textContent = st.log.join('\n') || '—';
+}
+function consume(){ st.used = true; }
+$('p-login').onclick = async () => {
+  if (!crypto.subtle) { st.log.push('navegador sem crypto.subtle'); return render(); }
+  n++; st.verifier = rnd(32); st.challenge = await sha(st.verifier); st.code = 'code-' + n; st.used = false; st.stolen = false;
+  st.log.push('app gera verifier (fica no dispositivo)' + (mode === 'com' ? ' e envia challenge = SHA256(verifier)' : ' — sem PKCE nada é enviado além do code'));
+  st.log.push('servidor emite ' + st.code + ' pelo redirect'); render();
+};
+$('p-steal').onclick = () => { if (!st.code) return; st.stolen = true; st.log.push('atacante lê ' + st.code + ' na URL de redirect'); render(); };
+$('p-legit').onclick = async () => {
+  if (!st.code) return; const ok = st.used ? false : (mode === 'sem' ? true : (await sha(st.verifier)) === st.challenge);
+  consume(); st.log.push('app troca ' + st.code + ' com verifier → ' + (ok ? '200: tokens emitidos' : '400: rejeitado')); render();
+};
+$('p-attack').onclick = async () => {
+  if (!st.code || !st.stolen) { st.log.push('atacante ainda não tem um code'); return render(); }
+  const ok = st.used ? false : (mode === 'sem');
+  consume(); st.log.push('atacante troca o code' + (mode === 'com' ? ' sem verifier' : '') + ' → ' + (ok ? '200: TOKENS PARA O ATACANTE' : '400: rejeitado')); render();
+};
+$('p-rst').onclick = reset;
+document.querySelectorAll('.seg[data-k=modo] button').forEach(b => b.addEventListener('click', () => {
+  mode = b.dataset.v; document.querySelectorAll('.seg[data-k=modo] button').forEach(x => x.setAttribute('aria-pressed', x === b)); reset(); }));
+reset();
+})();
+
+</script>
+</html>

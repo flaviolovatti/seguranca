@@ -1,0 +1,391 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>JWT assimétrico com JWKS</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;600&family=Space+Grotesk:wght@500;700&display=swap">
+<link rel="stylesheet" href="../assets/caderno.css">
+<style>
+/* Tokens de cor: mesmos valores do caderno de API, nas duas variantes de tema. */
+:root { --bg: #F2F5F8; --surface: #FFFFFF; --fg: #16202A; --muted: #556575; --line: #D3DCE5; --accent: #0F6E7A; --accent-soft: #DDF0F2; --ok: #1B8656; --ok-soft: #DDF1E6; --warn: #A86A00; --warn-soft: #F8EBCF; --bad: #C13838; --bad-soft: #F8E0E0; --code-bg: #E7EDF3; }
+:root[data-theme="dark"] {
+  --bg: #0F151B; --surface: #172029; --fg: #E3EAF1; --muted: #98A8B8; --line: #2B3946;
+  --accent: #5CC6D3; --accent-soft: #12303A; --ok: #3EC085; --ok-soft: #12301F;
+  --warn: #E8B04A; --warn-soft: #3A2C10; --bad: #F26B6B; --bad-soft: #3A1717; --code-bg: #121A22;
+  color-scheme: dark;
+}
+.btn { font: inherit; padding: 7px 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); color: var(--fg); cursor: pointer; }
+.btn:hover { border-color: var(--accent); }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.out { font-family: var(--font-mono); font-size: 0.8rem; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--code-bg); border-radius: 8px; padding: 10px 12px; margin: 0; }
+.verdict { font-family: var(--font-mono); font-size: 0.85rem; padding: 8px 12px; border-radius: 8px; }
+.verdict.ok { background: var(--ok-soft); color: var(--ok); }
+.verdict.bad { background: var(--bad-soft); color: var(--bad); }
+.slider { display: flex; align-items: center; gap: 10px; font-size: 0.85rem; color: var(--muted); }
+.slider input { width: 220px; }
+.tl { display: grid; grid-template-columns: 70px repeat(90, minmax(0, 1fr)); gap: 1px; align-items: center; font-size: 0.75rem; color: var(--muted); }
+.tl i { height: 18px; background: var(--ok-soft); border-radius: 2px; }
+.tl i.bad { background: var(--bad); }
+.tl i.none { background: transparent; }
+.tl i.k2 { background: var(--accent-soft); }
+.tl-axis { display: grid; grid-template-columns: 70px repeat(9, minmax(0, 1fr)); font-size: 0.7rem; color: var(--muted); }
+.idx-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; }
+.qa li { margin-bottom: 10px; }
+</style>
+<main>
+<header style="display:flex;flex-direction:column;gap:14px">
+  <nav class="series" aria-label="Exemplos">
+    <a href="../index.html">índice</a>
+    <a href="01-oauth-pkce.html">01 OAuth 2.1 com PKCE</a>
+    <a href="02-oidc-tokens.html">02 OIDC e ciclo de vida de tokens</a>
+    <a href="03-jwt-jwks.html" aria-current="page">03 JWT assimétrico com JWKS</a>
+    <a href="04-session-vs-jwt.html">04 Autenticação: sessão × JWT</a>
+    <a href="../nivel-2/05-mtls-zero-trust.html">05 mTLS e zero trust</a>
+    <a href="../nivel-2/06-authorization-zanzibar.html">06 Autorização: RBAC × ABAC × ReBAC (Zanzibar)</a>
+    <a href="../nivel-3/07-envelope-encryption.html">07 Segredos e chaves: envelope encryption</a>
+    <a href="../nivel-3/08-stride-owasp-api.html">08 STRIDE e OWASP API Top 10</a>
+    <a href="../nivel-3/09-supply-chain.html">09 Cadeia de suprimentos: SBOM e SLSA</a>
+  </nav>
+  <span class="eyebrow">03 · Nível 1 · Identidade</span>
+  <h1>JWT assimétrico com JWKS</h1>
+  <p class="lede">Quem assina guarda a chave privada; quem confere só precisa da pública, que o emissor publica num JWKS. O risco muda de lugar: o verificador passa a ser o ponto fraco, se deixar o próprio token escolher como vai ser conferido.</p>
+</header>
+<section aria-labelledby="ex-h">
+  <span class="eyebrow">Explicação</span>
+  <h2 id="ex-h">Uma chave para assinar, outra para conferir</h2>
+<p>Com HS256, emissor e API dividem o mesmo segredo: quem pode conferir também pode emitir, e cada API nova é mais um lugar onde o segredo pode vazar. Com uma assinatura assimétrica, o emissor assina com a chave <b>privada</b> e as APIs conferem com a <b>pública</b>. Este exemplo usa ES256: ECDSA na curva P-256 com SHA-256 (RFC 7518), feito com <code>java.security</code>. O JWS quer a assinatura como os 64 bytes de R e S lado a lado, não em DER, e por isso a demo usa <code>SHA256withECDSAinP1363Format</code>.</p><p>As chaves públicas ficam num <b>JWKS</b> (JSON Web Key Set, RFC 7517), num endereço que o emissor divulga (o <code>jwks_uri</code> do OIDC). Cada chave tem um <code>kid</code>, e o cabeçalho do token diz qual <code>kid</code> assinou. É isso que permite ter duas chaves válidas ao mesmo tempo e girar sem derrubar ninguém. O verificador guarda o JWKS num cache com TTL e, quando aparece um <code>kid</code> que ele não conhece, busca de novo, que é o que o OpenID Connect Core (seção 10.1.1) recomenda.</p><p>O erro clássico mora no verificador. O cabeçalho do token também traz <code>alg</code>, e uma biblioteca que obedece esse campo aceita <code>alg=none</code> (sem assinatura) e cai na <b>confusão de algoritmo</b>: o atacante manda <code>HS256</code> e assina com HMAC, usando como segredo a chave pública, que qualquer um baixa do JWKS. A defesa é o verificador decidir o algoritmo, como pede a RFC 8725 (boas práticas de JWT, fevereiro de 2020). O <code>kid</code> só escolhe a chave, e a chave precisa ser do algoritmo esperado.</p><p><b>Quando usar:</b> sempre que quem confere não deve poder emitir, como várias APIs atrás de um IdP ou parceiros conferindo os seus tokens. <b>Quando não usar:</b> um serviço único que emite e confere os próprios tokens pode ficar com HMAC, que é mais simples e mais rápido. O custo do assimétrico é o JWKS: ele é mais uma dependência, com cache, rotação e o que fazer quando cai.</p>
+</section><section aria-labelledby="sim-h">
+  <span class="eyebrow">Simulador</span>
+  <h2 id="sim-h">Os ataques contra o verificador</h2>
+<p class="hint">Escolha o verificador e mande um token. O verificador de antes obedece o cabeçalho; o de depois fixa ES256 e busca a chave pelo <code>kid</code>. Para ver o cache, derrube o JWKS e avance o tempo desde a última busca (o TTL é de 10 min).</p><div class="sim"><div class="toolbar"><div><span class="group-label">Verificador</span><div class="seg" data-k="ver"><button data-v="antes" aria-pressed="true">Antes: obedece o cabeçalho</button><button data-v="depois" aria-pressed="false">Depois: ES256 e JWKS</button></div></div><div><span class="group-label">JWKS</span><div class="seg" data-k="up"><button data-v="up" aria-pressed="true">No ar</button><button data-v="down" aria-pressed="false">Fora do ar</button></div></div><div><span class="group-label">Com o cache vencido e o JWKS fora do ar</span><div class="seg" data-k="pol"><button data-v="closed" aria-pressed="true">Falha fechada</button><button data-v="stale" aria-pressed="false">Cache vencido até 1 h</button></div></div></div><label class="slider">minutos desde a última busca do JWKS <input id="j-age" type="range" min="0" max="90" value="0"> <b id="j-age-v">0</b></label><div class="actions"><button class="btn" data-t="legit">Token legítimo</button><button class="btn" data-t="none">alg=none</button><button class="btn" data-t="hs256">HS256 com a chave pública</button><button class="btn" data-t="tampered">sub trocado para admin</button><button class="btn" data-t="kid">kid desconhecido</button></div><div class="board"><div class="card"><h3>Token enviado</h3><pre class="out" id="j-token">—</pre></div><div class="card"><h3>Decisão</h3><div class="verdict" id="j-verdict">—</div><pre class="out" id="j-why"></pre></div></div></div>
+</section><section aria-labelledby="pb-h">
+  <span class="eyebrow">O problema</span>
+  <h2 id="pb-h">Antes: o cabeçalho do token escolhe o algoritmo</h2>
+<p>Este verificador recebe o material da chave e deixa o campo <code>alg</code> do token decidir o que fazer com ele. Até 2015 esse era o comportamento padrão de várias bibliotecas de JWT. O <code>ES256</code> está certo: o problema são os outros dois ramos, que o atacante escolhe.</p><div class="codecol"><span class="file-tag">HeaderTrustingVerifier.java</span><pre><code>public boolean verify(String token) {
+    Jws.Parts p = Jws.parse(token);
+    String alg = String.valueOf(p.header().get("alg"));
+    byte[] input = p.signingInput().getBytes(StandardCharsets.US_ASCII);
+    try {
+        switch (alg) {
+            case "none":                  // "sem assinatura": o próprio token diz que não precisa
+                return true;
+            case "HS256": {               // o material da chave vira segredo HMAC, e ele é público
+                Mac mac = Mac.getInstance("HmacSHA256");
+                mac.init(new SecretKeySpec(publicJwkJson.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+                return MessageDigest.isEqual(mac.doFinal(input), p.signature());
+            }
+            case "ES256": {
+                Signature s = Signature.getInstance("SHA256withECDSAinP1363Format");
+                s.initVerify(Jwk.toKey(Json.readObject(publicJwkJson)));
+                s.update(input);
+                return s.verify(p.signature());
+            }
+            default:
+                return false;
+        }
+    } catch (GeneralSecurityException e) {
+        return false;
+    }
+}</code></pre></div><p class="hint">Saída real da demo:</p>
+<pre class="where">===========================================================
+Cenário 1 — Antes: o cabeçalho do token escolhe o algoritmo
+===========================================================
+  token legítimo (ES256, kid k1, sub ana)       → aceito? true
+  alg=none, sub admin, sem assinatura            → aceito? true
+  alg=HS256, sub admin, HMAC com a chave pública → aceito? true
+  ES256 com o sub trocado para admin             → aceito? false</pre>
+<p class="hint">A última linha mostra que a assinatura ES256 ainda funciona: quem trocar só o payload é pego. O atacante não precisa da chave privada porque muda o algoritmo.</p>
+</section><section aria-labelledby="af-h">
+  <span class="eyebrow">Depois</span>
+  <h2 id="af-h">Depois: o verificador fixa ES256, e o kid só escolhe a chave</h2>
+<p>O algoritmo aceito está no código do verificador, não no token. Um token sem <code>kid</code> é recusado, e a chave que o <code>kid</code> aponta precisa ser de ES256. Só depois da assinatura vêm <code>iss</code>, <code>aud</code> e <code>exp</code>: uma claim só vale alguma coisa depois que a assinatura passou.</p><div class="split"><div class="codecol"><span class="file-tag">JwtVerifier.java</span><pre><code>public Map&lt;String, Object&gt; verify(String token, Instant now) {
+    Jws.Parts p = Jws.parse(token);
+    Object alg = p.header().get("alg");
+    if (!"ES256".equals(alg)) {
+        throw new IllegalArgumentException("alg " + alg + " não é aceito: só ES256");
+    }
+    if (!(p.header().get("kid") instanceof String kid)) {
+        throw new IllegalArgumentException("token sem kid");
+    }
+    Map&lt;String, Object&gt; jwk = cache.jwk(kid, now);
+    if (!"ES256".equals(jwk.get("alg"))) {
+        throw new IllegalArgumentException("a chave " + kid + " não é de ES256");
+    }
+    if (!signatureOk(p, jwk)) {
+        throw new IllegalArgumentException("assinatura inválida");
+    }
+    Map&lt;String, Object&gt; c = p.claims();
+    if (!issuer.equals(c.get("iss"))) throw new IllegalArgumentException("iss inesperado");
+    if (!audience.equals(c.get("aud"))) throw new IllegalArgumentException("aud não é esta API");
+    if (!(c.get("exp") instanceof Long exp) || now.getEpochSecond() &gt;= exp) {
+        throw new IllegalArgumentException("token expirado");
+    }
+    return c;
+}</code></pre></div> <div class="codecol"><span class="file-tag">TokenIssuer.java</span><pre><code>public String sign(String subject, String audience, Instant now, Duration lifetime) {
+    Map&lt;String, Object&gt; header = new LinkedHashMap&lt;&gt;();
+    header.put("alg", "ES256");
+    header.put("kid", activeKid);
+    header.put("typ", "JWT");
+    Map&lt;String, Object&gt; claims = new LinkedHashMap&lt;&gt;();
+    claims.put("iss", issuer);
+    claims.put("aud", audience);
+    claims.put("sub", subject);
+    claims.put("exp", now.plus(lifetime).getEpochSecond());
+    return Jws.encode(header, claims, input -&gt; {
+        try {
+            // JWS quer a assinatura como R || S, 64 bytes (RFC 7518, 3.4), não em DER
+            Signature s = Signature.getInstance("SHA256withECDSAinP1363Format");
+            s.initSign(keys.get(activeKid).getPrivate());
+            s.update(input);
+            return s.sign();
+        } catch (GeneralSecurityException e) {
+            throw new IllegalStateException(e);
+        }
+    });
+}</code></pre></div></div><p class="hint">Saída real da demo:</p>
+<pre class="where">=====================================================================
+Cenário 2 — Depois: o verificador fixa ES256 e busca a chave pelo kid
+=====================================================================
+  token legítimo → aceito, sub ana
+  alg=none → recusado: alg none não é aceito: só ES256
+  alg=HS256 com a chave pública → recusado: alg HS256 não é aceito: só ES256
+  sub trocado para admin → recusado: assinatura inválida
+  assinado por outra chave com kid k1 → recusado: assinatura inválida
+  sem kid → recusado: token sem kid
+  token de outra API → recusado: aud não é esta API
+  16 min depois → recusado: token expirado</pre>
+<p class="hint">"Assinado por outra chave com kid k1" é o atacante que gera o próprio par e põe no cabeçalho o <code>kid</code> de uma chave verdadeira. O <code>kid</code> só aponta: quem decide é a chave pública que veio do JWKS.</p>
+</section><section aria-labelledby="kid-h">
+  <span class="eyebrow">Cache e kid desconhecido</span>
+  <h2 id="kid-h">Buscar o JWKS de novo, mas não a cada token</h2>
+<p>O cache guarda o JWKS por 10 min. Um <code>kid</code> desconhecido pode ser uma chave nova legítima, publicada depois da última busca, e por isso vale buscar de novo. Mas o <code>kid</code> vem do token, e quem manda o token é o atacante: sem um intervalo mínimo entre buscas, mil <code>kid</code> inventados viram mil requisições ao emissor, e o verificador passa a ser o amplificador de um ataque de negação de serviço.</p><div class="codecol"><span class="file-tag">JwksCache.java</span><pre><code>public Map&lt;String, Object&gt; jwk(String kid, Instant now) {
+    if (expired(now) &amp;&amp; mayFetch(now)) refresh(now);
+    if (expired(now)) {
+        boolean staleOk = policy == StalePolicy.SERVE_STALE &amp;&amp; fetchedAt != null
+                &amp;&amp; now.isBefore(fetchedAt.plus(ttl).plus(maxStale));
+        if (!staleOk) throw new KeyUnavailableException("JWKS vencido e emissor fora do ar");
+    }
+    if (!keys.containsKey(kid) &amp;&amp; mayFetch(now)) {
+        refresh(now);                     // chave nova publicada depois da última busca?
+    }
+    Map&lt;String, Object&gt; jwk = keys.get(kid);
+    if (jwk == null) throw new KeyUnavailableException("kid desconhecido: " + kid);
+    return jwk;
+}</code></pre></div><p class="hint">Saída real da demo:</p>
+<pre class="where">==================================================================
+Cenário 3 — kid desconhecido: buscar de novo, mas não a cada token
+==================================================================
+  t+6 min, token com kid k2 (publicado em t+0) → aceito, sub bia, depois de 1 busca nova
+  1000 tokens com kid inventado em 50 s: 1000 buscas ao JWKS sem intervalo mínimo, 1 com 1 min</pre>
+</section><section aria-labelledby="rot-h">
+  <span class="eyebrow">Rotação</span>
+  <h2 id="rot-h">Publicar a chave nova antes de usar, aposentar a antiga depois</h2>
+<p>Girar a chave de assinatura tem duas esperas. A chave nova precisa chegar a todos os verificadores antes de assinar o primeiro token, o que leva a propagação do JWKS (o CDN na frente do endpoint) mais o TTL do cache. A chave antiga precisa ficar no JWKS até o último token assinado com ela expirar. Quanto esperar depende do verificador. Um que busca o JWKS ao ver um <code>kid</code> novo (A) só precisa da propagação; um que busca no máximo a cada 10 min (B), como um gateway que guarda o JWKS na configuração, precisa também do TTL. O emissor não sabe quais verificadores tem, e por isso espera pelo mais lento. A simulação abaixo é a mesma da demo: um token por minuto, conferido na hora e de novo 10 min depois, ainda válido.</p><div class="sim"><div class="toolbar"><div><span class="group-label">Plano de rotação</span><div class="seg" data-k="plan"><button data-v="dry" aria-pressed="true">Troca seca</button><button data-v="keep" aria-pressed="false">Assina k2 e mantém k1</button><button data-v="cdn" aria-pressed="false">Em fases, só o CDN</button><button data-v="phased" aria-pressed="false">Em fases, CDN e cache</button></div></div><div><span class="group-label">Verificador</span><div class="seg" data-k="who"><button data-v="a" aria-pressed="true">A: busca ao ver kid novo</button><button data-v="b" aria-pressed="false">B: a cada 10 min</button></div></div></div><div id="r-grid"></div><p class="hint" id="r-sum"></p></div><p class="hint">Saída real da demo:</p>
+<pre class="where">===========================================================================
+Cenário 4 — Rotação de k1 para k2 em t+20 min (um token por minuto, 90 min)
+===========================================================================
+  CDN: 5 min para o JWKS novo aparecer · cache do verificador: 10 min · token: 15 min
+  A busca o JWKS ao ver um kid novo (no máximo 1 vez por min); B busca no máximo a cada 10 min
+  recusados (novos / antigos)                          A         B
+  troca seca: assina k2 e publica só k2 em t+20        5 / 5     10 / 0
+  assina k2 em t+20 e publica k1+k2 junto              5 / 0     10 / 0
+  em fases, assina k2 em t+25 (espera só o CDN)        0 / 0     5 / 0
+  em fases, assina k2 em t+35 (CDN e cache)            0 / 0     0 / 0
+  em fases: publica k1+k2 em t+20 e tira k1 15 min depois de assinar com k2</pre>
+<p class="hint">Em A, as 5 recusas de tokens novos são os 5 min de CDN: a busca pelo <code>kid</code> desconhecido não salva esse caso, porque ela também passa pelo CDN. B recusa por até 10 min, até a próxima busca dele. Na troca seca, B não recusa nenhum antigo só porque buscou o JWKS sem a k1 quando os tokens com k1 já tinham sido conferidos: é sorte de fase, não desenho. O mesmo desenho, com 20 serviços e 360 mil validações, está na <a href="04-session-vs-jwt.html">Autenticação: sessão × JWT (04)</a>.</p>
+</section><section aria-labelledby="down-h">
+  <span class="eyebrow">JWKS fora do ar</span>
+  <h2 id="down-h">Falhar fechado ou seguir com as chaves velhas</h2>
+<p>Quando o cache vence e o endpoint do JWKS não responde, há duas saídas. A <b>falha fechada</b> recusa tudo: nenhum token forjado passa, mas a API cai junto com o emissor. O <b>cache vencido com limite</b> segue com as chaves que já tinha por um tempo máximo (aqui, 1 h depois do TTL): os tokens legítimos continuam passando, e a chave aposentada durante a queda continua valendo nesse intervalo. Nos dois casos, um <code>kid</code> que o cache nunca viu é recusado.</p><p class="hint">Saída real da demo:</p>
+<pre class="where">===============================================================
+Cenário 5 — JWKS fora do ar de t+5 a t+95 min (cache de 10 min)
+===============================================================
+  t+30  min, kid k1 · falha fechada         → recusado: JWKS vencido e emissor fora do ar
+                    · cache vencido até 1 h → aceito
+  t+30  min, kid k9 · falha fechada         → recusado: JWKS vencido e emissor fora do ar
+                    · cache vencido até 1 h → recusado: kid desconhecido: k9
+  t+80  min, kid k1 · falha fechada         → recusado: JWKS vencido e emissor fora do ar
+                    · cache vencido até 1 h → recusado: JWKS vencido e emissor fora do ar
+  t+100 min, kid k1 · falha fechada         → aceito
+                    · cache vencido até 1 h → aceito</pre>
+<p class="hint">Em t+80 o cache tem 80 min, 10 de TTL e 70 de vencido, e passou do limite de 1 h: os dois recusam. Em t+100 o endpoint voltou e os dois buscam de novo.</p>
+</section><section aria-labelledby="st-h">
+  <span class="eyebrow">Estrutura</span>
+  <h2 id="st-h">Quem guarda o quê</h2>
+<figure><div class="diagram"><svg viewBox="0 0 680 150" role="img" aria-label="O emissor guarda as chaves privadas e publica as públicas no JWKS; a API guarda o JWKS num cache e confere o token com a chave do kid."><defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs><rect x="0" y="20" width="158" height="60" rx="10" fill="var(--surface)" stroke="var(--accent)" stroke-width="1.5"/><text x="79" y="46" text-anchor="middle" font-size="12" fill="var(--fg)" font-family="var(--font-body)">Emissor</text><text x="79" y="64" text-anchor="middle" font-size="11" fill="var(--muted)" font-family="var(--font-body)">chaves privadas k1, k2</text><line x1="160" y1="50" x2="252" y2="50" stroke="var(--muted)" stroke-width="1.5" marker-end="url(#ar)"/><text x="206" y="42" text-anchor="middle" font-size="10" fill="var(--muted)" font-family="var(--font-body)">publica</text><rect x="254" y="20" width="158" height="60" rx="10" fill="var(--surface)" stroke="var(--accent)" stroke-width="1.5"/><text x="333" y="46" text-anchor="middle" font-size="12" fill="var(--fg)" font-family="var(--font-body)">JWKS (atrás de CDN)</text><text x="333" y="64" text-anchor="middle" font-size="11" fill="var(--muted)" font-family="var(--font-body)">só as chaves públicas</text><line x1="414" y1="50" x2="506" y2="50" stroke="var(--muted)" stroke-width="1.5" marker-end="url(#ar)"/><text x="460" y="42" text-anchor="middle" font-size="10" fill="var(--muted)" font-family="var(--font-body)">busca (TTL)</text><rect x="508" y="20" width="172" height="60" rx="10" fill="var(--surface)" stroke="var(--accent)" stroke-width="1.5"/><text x="594" y="46" text-anchor="middle" font-size="12" fill="var(--fg)" font-family="var(--font-body)">API: cache + verificador</text><text x="594" y="64" text-anchor="middle" font-size="11" fill="var(--muted)" font-family="var(--font-body)">ES256 fixo, chave pelo kid</text><line x1="79" y1="82" x2="79" y2="120" stroke="var(--muted)" stroke-width="1.5"/><line x1="79" y1="120" x2="592" y2="120" stroke="var(--muted)" stroke-width="1.5"/><line x1="594" y1="120" x2="594" y2="84" stroke="var(--muted)" stroke-width="1.5" marker-end="url(#ar)"/><text x="336" y="140" text-anchor="middle" font-size="10" fill="var(--muted)" font-family="var(--font-body)">o token, assinado com a chave ativa e com o kid no cabeçalho, chega pelo cliente</text></svg></div><figcaption class="hint">A chave privada nunca sai do emissor. A API não pode emitir; ela só confere.</figcaption></figure>
+</section><section aria-labelledby="nu-h">
+  <span class="eyebrow">Limites</span>
+  <h2 id="nu-h">O que este exemplo deixa de fora</h2>
+<div class="notes"><div class="note ok"><h3>Separar emitir de conferir</h3><p>Uma API comprometida não emite token. E a rotação só mexe no emissor e no JWKS, sem distribuir segredo novo para cada API.</p></div><div class="note warn"><h3>Chave vazada</h3><p>A rotação em fases é para a troca planejada. Se a chave privada vazar, ela sai do JWKS na hora e os tokens dela passam a ser recusados: aí é melhor recusar tokens legítimos do que aceitar forjados. Com o cache vencido até 1 h, a chave tirada ainda vale nesse tempo para quem não conseguiu buscar.</p></div><div class="note bad"><h3>Fora do escopo desta demo</h3><p>HTTP de verdade e o <code>Cache-Control</code> do endpoint (o CDN é simulado), cadeia de certificados no JWK (<code>x5c</code>), EdDSA (RFC 8037; o JDK tem Ed25519 desde o 15) e um parser JSON completo. Um <code>kid</code> usado para montar caminho de arquivo ou consulta SQL também é ataque conhecido: aqui ele só serve de chave de um mapa.</p></div></div>
+</section><section aria-labelledby="nb-h">
+  <span class="eyebrow">Vizinhos</span>
+  <h2 id="nb-h">Perguntas parecidas, respostas diferentes</h2>
+<div class="table-wrap"><table class="t"><thead><tr><th>Vizinho</th><th>Como se relaciona</th></tr></thead><tbody><tr><td><a href="02-oidc-tokens.html">OIDC e ciclo de vida de tokens (02)</a></td><td>Confere as claims do ID token e deixa a assinatura de fora. Este exemplo é a assinatura: só depois dela as claims valem.</td></tr><tr><td><a href="04-session-vs-jwt.html">Autenticação: sessão × JWT (04)</a></td><td>Quando usar JWT, quanto custa conferir e a rotação da chave em escala, com 20 serviços. Aqui é a mecânica de uma API: a chave, o cache e os ataques.</td></tr><tr><td><a href="../nivel-3/07-envelope-encryption.html">Segredos e chaves: envelope encryption (07)</a></td><td>A outra rotação de chave do caderno: lá a chave cifra dados guardados e gira com rewrap; aqui assina tokens curtos e gira esperando eles expirarem.</td></tr></tbody></table></div>
+</section><section aria-labelledby="ap-h">
+  <span class="eyebrow">Onde aparece</span>
+  <h2 id="ap-h">Casos reais</h2>
+<div class="cases"><div class="case"><span class="who">Tim McLean, março de 2015</span><h3>Vulnerabilidades críticas em bibliotecas de JWT</h3><p>O texto que descreveu o <code>alg=none</code> e a confusão entre HS256 e RS256 em várias bibliotecas, que confiavam no <code>alg</code> do cabeçalho.</p></div><div class="case"><span class="who">CVE-2015-9235</span><h3>jsonwebtoken (Node.js)</h3><p>Antes da 4.2.2, um token assinado com HMAC passava num verificador configurado com chave pública RS ou ES.</p></div><div class="case"><span class="who">RFC 8725</span><h3>Boas práticas de JWT</h3><p>Publicada em fevereiro de 2020: a biblioteca deve deixar quem chama fixar os algoritmos aceitos, e cada chave deve servir a um algoritmo só.</p></div><div class="case"><span class="who">OpenID Connect Core 1.0</span><h3>Rotação de chaves assimétricas</h3><p>A seção 10.1.1 descreve o <code>kid</code> no cabeçalho e o verificador que busca o <code>jwks_uri</code> de novo ao ver um <code>kid</code> que não conhece.</p></div></div>
+</section><section aria-labelledby="iv-h">
+  <span class="eyebrow">Entrevista</span>
+  <h2 id="iv-h">Perguntas que costumam cair</h2>
+<ol class="qa"><li><b>Por que trocar HS256 por ES256 se os dois são seguros?</b> Porque com HMAC quem confere também pode emitir. Com a chave assimétrica, comprometer uma API não dá o poder de emitir token.</li><li><b>Como funciona a confusão de algoritmo?</b> O verificador recebe "a chave" e usa o <code>alg</code> do token. O atacante manda <code>HS256</code> e assina com HMAC usando a chave pública como segredo. A correção é o verificador fixar o algoritmo e a chave servir a um algoritmo só.</li><li><b>Por quanto tempo a chave antiga fica no JWKS?</b> Até o último token assinado com ela expirar, isto é, pelo menos a vida do token depois de a chave nova começar a assinar. E a chave nova entra no JWKS antes de assinar, pela propagação mais o TTL do cache.</li><li><b>O JWKS caiu: a API recusa tudo?</b> É uma decisão de produto. A falha fechada é mais segura, e o cache vencido com limite mantém a API de pé. Os dois recusam <code>kid</code> desconhecido, e o limite precisa ser curto o bastante para uma chave revogada morrer.</li></ol>
+</section><section aria-labelledby="rn-h">
+  <span class="eyebrow">Rodando o exemplo</span>
+  <h2 id="rn-h">Como rodar e o que a demo confere</h2>
+<p>Pela raiz do repositório:</p>
+<pre class="where">./mvnw -q compile exec:java -Dexec.args=03
+java -jar target/seguranca-1.0-SNAPSHOT.jar jwks</pre><p>A demo confere cada ataque com um <code>Check</code>: o verificador de antes aceita <code>alg=none</code> e o HS256 forjado, e o de depois recusa os dois, além do payload trocado, da chave de outro par com o mesmo <code>kid</code>, do token sem <code>kid</code>, da <code>aud</code> errada e do token vencido. Ela também confere as buscas ao JWKS com e sem intervalo mínimo, as recusas de cada plano de rotação e as duas políticas com o JWKS fora do ar. As chaves e as assinaturas mudam a cada execução, e por isso a saída só mostra o que não muda.</p><p class="hint">Saída real da demo:</p>
+<pre class="where">===========================================================
+Cenário 1 — Antes: o cabeçalho do token escolhe o algoritmo
+===========================================================
+  token legítimo (ES256, kid k1, sub ana)       → aceito? true
+  alg=none, sub admin, sem assinatura            → aceito? true
+  alg=HS256, sub admin, HMAC com a chave pública → aceito? true
+  ES256 com o sub trocado para admin             → aceito? false
+
+=====================================================================
+Cenário 2 — Depois: o verificador fixa ES256 e busca a chave pelo kid
+=====================================================================
+  token legítimo → aceito, sub ana
+  alg=none → recusado: alg none não é aceito: só ES256
+  alg=HS256 com a chave pública → recusado: alg HS256 não é aceito: só ES256
+  sub trocado para admin → recusado: assinatura inválida
+  assinado por outra chave com kid k1 → recusado: assinatura inválida
+  sem kid → recusado: token sem kid
+  token de outra API → recusado: aud não é esta API
+  16 min depois → recusado: token expirado
+
+==================================================================
+Cenário 3 — kid desconhecido: buscar de novo, mas não a cada token
+==================================================================
+  t+6 min, token com kid k2 (publicado em t+0) → aceito, sub bia, depois de 1 busca nova
+  1000 tokens com kid inventado em 50 s: 1000 buscas ao JWKS sem intervalo mínimo, 1 com 1 min
+
+===========================================================================
+Cenário 4 — Rotação de k1 para k2 em t+20 min (um token por minuto, 90 min)
+===========================================================================
+  CDN: 5 min para o JWKS novo aparecer · cache do verificador: 10 min · token: 15 min
+  A busca o JWKS ao ver um kid novo (no máximo 1 vez por min); B busca no máximo a cada 10 min
+  recusados (novos / antigos)                          A         B
+  troca seca: assina k2 e publica só k2 em t+20        5 / 5     10 / 0
+  assina k2 em t+20 e publica k1+k2 junto              5 / 0     10 / 0
+  em fases, assina k2 em t+25 (espera só o CDN)        0 / 0     5 / 0
+  em fases, assina k2 em t+35 (CDN e cache)            0 / 0     0 / 0
+  em fases: publica k1+k2 em t+20 e tira k1 15 min depois de assinar com k2
+
+===============================================================
+Cenário 5 — JWKS fora do ar de t+5 a t+95 min (cache de 10 min)
+===============================================================
+  t+30  min, kid k1 · falha fechada         → recusado: JWKS vencido e emissor fora do ar
+                    · cache vencido até 1 h → aceito
+  t+30  min, kid k9 · falha fechada         → recusado: JWKS vencido e emissor fora do ar
+                    · cache vencido até 1 h → recusado: kid desconhecido: k9
+  t+80  min, kid k1 · falha fechada         → recusado: JWKS vencido e emissor fora do ar
+                    · cache vencido até 1 h → recusado: JWKS vencido e emissor fora do ar
+  t+100 min, kid k1 · falha fechada         → aceito
+                    · cache vencido até 1 h → aceito
+
+=========================================
+Concluído: todas as conferências passaram
+=========================================</pre>
+</section>
+</main>
+<script>
+(() => {
+const $ = id => document.getElementById(id);
+const st = {ver: 'antes', up: 'up', pol: 'closed', plan: 'dry', who: 'a'};
+const TTL = 10, MAX_STALE = 60;
+const tokens = {
+  legit:    {h: '{"alg":"ES256","kid":"k1","typ":"JWT"}', p: '{"iss":"https://idp.example","aud":"api-pedidos","sub":"ana",…}', s: 'ES256 com a chave privada k1'},
+  none:     {h: '{"alg":"none","typ":"JWT"}', p: '{"iss":"https://idp.example","aud":"api-pedidos","sub":"admin",…}', s: '(vazia)'},
+  hs256:    {h: '{"alg":"HS256","kid":"k1","typ":"JWT"}', p: '{"iss":"https://idp.example","aud":"api-pedidos","sub":"admin",…}', s: 'HMAC-SHA256 com o JWK público de k1 como segredo'},
+  tampered: {h: '{"alg":"ES256","kid":"k1","typ":"JWT"}', p: '{"iss":"https://idp.example","aud":"api-pedidos","sub":"admin",…}', s: 'a assinatura do token da ana, sem mudança'},
+  kid:      {h: '{"alg":"ES256","kid":"k-x0042","typ":"JWT"}', p: '{"iss":"https://idp.example","aud":"api-pedidos","sub":"admin",…}', s: 'ES256 com um par que o atacante gerou'}
+};
+function decide(t) {
+  const age = +$('j-age').value;
+  if (st.ver === 'antes') {
+    if (t === 'none') return [true, 'alg=none: o verificador não confere assinatura nenhuma'];
+    if (t === 'hs256') return [true, 'alg=HS256: o verificador usa o JWK público como segredo HMAC, o mesmo que o atacante usou'];
+    if (t === 'tampered') return [false, 'ES256: a assinatura foi feita sobre o payload original e não bate com o trocado'];
+    if (t === 'kid') return [false, 'ES256: o kid é ignorado; a assinatura não bate com a única chave configurada'];
+    return [true, 'ES256 com a chave configurada'];
+  }
+  if (t === 'none' || t === 'hs256') return [false, 'alg ' + (t === 'none' ? 'none' : 'HS256') + ' não é aceito: só ES256 (antes de olhar a chave)'];
+  const expired = age >= TTL;
+  const steps = [];
+  if (expired) {
+    if (st.up === 'up') steps.push('cache com ' + age + ' min: vencido, busca o JWKS de novo');
+    else {
+      const staleOk = st.pol === 'stale' && age < TTL + MAX_STALE;
+      if (!staleOk) return [false, 'cache com ' + age + ' min e JWKS fora do ar: JWKS vencido e emissor fora do ar'];
+      steps.push('cache com ' + age + ' min e JWKS fora do ar: segue com as chaves velhas (limite: ' + (TTL + MAX_STALE) + ' min)');
+    }
+  } else steps.push('cache com ' + age + ' min: dentro do TTL de ' + TTL + ' min');
+  if (t === 'kid') {
+    steps.push(st.up === 'up' ? 'kid k-x0042 não está no cache: uma busca nova (a próxima só em 1 min) e ele também não está no JWKS' : 'kid k-x0042 não está no cache, e o JWKS não responde');
+    return [false, steps.join('\n') + '\nkid desconhecido: k-x0042'];
+  }
+  steps.push('chave k1 encontrada, de ES256');
+  if (t === 'tampered') return [false, steps.join('\n') + '\nassinatura inválida'];
+  steps.push('assinatura confere; iss, aud e exp conferem');
+  return [true, steps.join('\n')];
+}
+function send(t) {
+  const k = tokens[t];
+  $('j-token').textContent = 'cabeçalho  ' + k.h + '\npayload    ' + k.p + '\nassinatura ' + k.s;
+  const [ok, why] = decide(t);
+  const v = $('j-verdict'); v.textContent = ok ? 'aceito' : 'recusado'; v.className = 'verdict ' + (ok ? 'ok' : 'bad');
+  $('j-why').textContent = why;
+}
+let last = 'legit';
+document.querySelectorAll('.actions [data-t]').forEach(b => b.addEventListener('click', () => { last = b.dataset.t; send(last); }));
+$('j-age').addEventListener('input', () => { $('j-age-v').textContent = $('j-age').value; send(last); });
+
+// rotação: a mesma conta do JwksDemo (CDN 5 min, cache 10 min, token 15 min; A busca no máximo 1 vez por min, B a cada 10)
+function rotate(plan, gap) {
+  const versions = [{at: -60, keys: ['k1']}];
+  const publish = (keys, m) => versions.push({at: m + 5, keys});
+  const fetch = m => versions.filter(v => m >= v.at).pop().keys;
+  const cache = {keys: [], fetchedAt: null, lastAttempt: null};
+  const refresh = m => { cache.lastAttempt = m; cache.keys = fetch(m); cache.fetchedAt = m; };
+  const mayFetch = m => cache.lastAttempt === null || m >= cache.lastAttempt + gap;
+  const ok = (kid, m) => {
+    if ((cache.fetchedAt === null || m >= cache.fetchedAt + 10) && mayFetch(m)) refresh(m);
+    if (!cache.keys.includes(kid) && mayFetch(m)) refresh(m);
+    return cache.keys.includes(kid);
+  };
+  let active = 'k1';
+  const signAt = {dry: 20, keep: 20, cdn: 25, phased: 35}[plan];
+  const kids = [], fresh = [], old = [];
+  for (let m = 0; m < 90; m++) {
+    if (plan === 'dry' && m === 20) publish(['k2'], m);
+    if (plan !== 'dry' && m === 20) publish(['k1', 'k2'], m);
+    if (m === signAt) active = 'k2';
+    if ((plan === 'cdn' || plan === 'phased') && m === signAt + 15) publish(['k2'], m);
+    kids.push(active);
+    fresh.push(ok(kids[m], m) ? kids[m] : 'bad');
+    old.push(m < 10 ? 'none' : (ok(kids[m - 10], m) ? kids[m - 10] : 'bad'));
+  }
+  return {fresh, old};
+}
+function cells(row) { return row.map(c => '<i class="' + (c === 'k1' ? '' : c) + '"></i>').join(''); }
+function drawRotation() {
+  const r = rotate(st.plan, st.who === 'a' ? 1 : 10);
+  const nf = r.fresh.filter(c => c === 'bad').length, no = r.old.filter(c => c === 'bad').length;
+  let axis = '<span></span>'; for (let i = 0; i < 9; i++) axis += '<span>t+' + i * 10 + '</span>';
+  $('r-grid').innerHTML = '<div class="tl"><span>novos</span>' + cells(r.fresh) + '</div><div class="tl"><span>de 10 min</span>' + cells(r.old) + '</div><div class="tl-axis">' + axis + '</div>';
+  $('r-sum').textContent = nf + ' tokens novos e ' + no + ' antigos recusados (em vermelho). Verde claro: assinado com k1; azul claro: com k2.';
+}
+document.querySelectorAll('.seg[data-k]').forEach(seg => seg.querySelectorAll('button').forEach(b => b.addEventListener('click', () => {
+  st[seg.dataset.k] = b.dataset.v;
+  seg.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b));
+  if (seg.dataset.k === 'plan' || seg.dataset.k === 'who') drawRotation(); else send(last);
+})));
+send(last);
+drawRotation();
+})();
+</script>
+</html>

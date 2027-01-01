@@ -1,0 +1,323 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>mTLS e zero trust</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;600&family=Space+Grotesk:wght@500;700&display=swap">
+<link rel="stylesheet" href="../assets/caderno.css">
+<style>
+/* Tokens de cor: mesmos valores do caderno de API, nas duas variantes de tema. */
+:root { --bg: #F2F5F8; --surface: #FFFFFF; --fg: #16202A; --muted: #556575; --line: #D3DCE5; --accent: #0F6E7A; --accent-soft: #DDF0F2; --ok: #1B8656; --ok-soft: #DDF1E6; --warn: #A86A00; --warn-soft: #F8EBCF; --bad: #C13838; --bad-soft: #F8E0E0; --code-bg: #E7EDF3; }
+:root[data-theme="dark"] {
+  --bg: #0F151B; --surface: #172029; --fg: #E3EAF1; --muted: #98A8B8; --line: #2B3946;
+  --accent: #5CC6D3; --accent-soft: #12303A; --ok: #3EC085; --ok-soft: #12301F;
+  --warn: #E8B04A; --warn-soft: #3A2C10; --bad: #F26B6B; --bad-soft: #3A1717; --code-bg: #121A22;
+  color-scheme: dark;
+}
+.btn { font: inherit; padding: 7px 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); color: var(--fg); cursor: pointer; }
+.btn:hover { border-color: var(--accent); }
+.btn.on { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.out { font-family: var(--font-mono); font-size: 0.8rem; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--code-bg); border-radius: 8px; padding: 10px 12px; margin: 0; }
+.ids { display: flex; flex-wrap: wrap; gap: 4px; font-family: var(--font-mono); font-size: 0.8rem; }
+.ids span { padding: 1px 7px; border-radius: 6px; background: var(--code-bg); }
+.ids span.bad { background: var(--bad-soft); color: var(--bad); }
+.ids span.ok { background: var(--ok-soft); color: var(--ok); }
+.gate { display: flex; justify-content: space-between; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 0.9rem; }
+.gate b { font-family: var(--font-mono); }
+.gate.ok b { color: var(--ok); } .gate.bad b { color: var(--bad); }
+.idx-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; }
+.idx-card { display: flex; flex-direction: column; gap: 6px; padding: 16px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; text-decoration: none; color: var(--fg); }
+.idx-card:hover { border-color: var(--accent); }
+.idx-card span:last-child { color: var(--muted); font-size: 0.9rem; }
+.qa li { margin-bottom: 10px; }
+.field { display: flex; flex-direction: column; gap: 4px; font-size: 0.85rem; color: var(--muted); }
+.field input { width: 260px; }
+</style>
+<main>
+<header style="display:flex;flex-direction:column;gap:14px">
+  <nav class="series" aria-label="Exemplos">
+    <a href="../index.html">índice</a>
+    <a href="../nivel-1/01-oauth-pkce.html">01 OAuth 2.1 com PKCE</a>
+    <a href="../nivel-1/02-oidc-tokens.html">02 OIDC e ciclo de vida de tokens</a>
+    <a href="../nivel-1/03-jwt-jwks.html">03 JWT assimétrico com JWKS</a>
+    <a href="../nivel-1/04-session-vs-jwt.html">04 Autenticação: sessão × JWT</a>
+    <a href="05-mtls-zero-trust.html" aria-current="page">05 mTLS e zero trust</a>
+    <a href="06-authorization-zanzibar.html">06 Autorização: RBAC × ABAC × ReBAC (Zanzibar)</a>
+    <a href="../nivel-3/07-envelope-encryption.html">07 Segredos e chaves: envelope encryption</a>
+    <a href="../nivel-3/08-stride-owasp-api.html">08 STRIDE e OWASP API Top 10</a>
+    <a href="../nivel-3/09-supply-chain.html">09 Cadeia de suprimentos: SBOM e SLSA</a>
+  </nav>
+  <span class="eyebrow">05 · Nível 2 · Entre serviços</span>
+  <h1>mTLS e zero trust</h1>
+  <p class="lede">Dentro da rede, um pod comprometido parece confiável. Com mTLS e SPIFFE, cada conexão prova a identidade do workload, e cada operação prova a permissão.</p>
+</header>
+<section aria-labelledby="ex-h">
+  <span class="eyebrow">Explicação</span>
+  <h2 id="ex-h">Identidade do workload, não da rede</h2>
+<p>Confiar na rede é confiar em quem está dentro do perímetro. Quando o perímetro some, na nuvem, em containers e com acesso remoto, um pod comprometido em 10.0.0.0/8 parece tão confiável quanto o serviço de pagamentos. <b>Zero trust</b> troca isso por identidade verificada em cada conexão: cada workload prova quem é e o que pode fazer. Isso é o que o BeyondCorp, do Google, descreveu em 2014.</p><p><b>mTLS</b> é o TLS em que os dois lados apresentam certificado. Quem está do outro lado precisa de um certificado emitido por uma CA de confiança, e o nome de identidade vem no certificado, não no IP. O SPIFFE padroniza esse nome: um <code>spiffe://trust-domain/path</code> na URI SAN de um X.509-SVID, com exatamente uma URI SAN, emissor no trust domain esperado e vida curta.</p><p><b>Quando usar:</b> comunicação entre serviços em ambiente compartilhado ou com muitos workloads. <b>Quando não usar:</b> sistemas pequenos com dois serviços numa rede isolada, onde o custo de PKI e rotação de certificados pode não se pagar. Autenticar não basta: depois da identidade vem a autorização por operação.</p>
+</section><section aria-labelledby="sim-h">
+  <span class="eyebrow">Simulador</span>
+  <h2 id="sim-h">Quem chama, o que pede, e em que modo</h2>
+<p class="hint">Escolha quem chama e o modo. Em confiança por rede, qualquer origem interna passa. Em mTLS com SPIFFE, o servidor exige certificado válido e permissão para a operação pedida.</p><div class="sim"><div class="toolbar"><div><span class="group-label">Modo</span><div class="seg" data-k="modo"><button data-v="rede" aria-pressed="true">Confiança por rede</button><button data-v="mtls" aria-pressed="false">mTLS + SPIFFE + autorização</button></div></div></div><div class="toolbar"><div><span class="group-label">Quem chama</span><div class="seg" data-k="quem"><button data-v="payments" aria-pressed="true">payments</button><button data-v="web" aria-pressed="false">web</button><button data-v="comprometido" aria-pressed="false">pod comprometido</button><button data-v="externo" aria-pressed="false">externo</button></div></div><div><span class="group-label">Operação</span><div class="seg" data-k="op"><button data-v="ledger.write" aria-pressed="true">ledger.write</button><button data-v="ledger.delete" aria-pressed="false">ledger.delete</button></div></div></div><div class="actions"><button id="m-send" class="btn">Enviar requisição</button><button id="m-rst" class="btn">Limpar</button></div><pre class="out" id="m-log">—</pre></div>
+</section><section aria-labelledby="pb-h">
+  <span class="eyebrow">O problema</span>
+  <h2 id="pb-h">Antes: o IP decide</h2>
+<p>A allow list por IP trata a origem da conexão como prova de identidade. Qualquer processo dentro da rede passa, e um pod comprometido herda a confiança do serviço legítimo.</p><div class="codecol"><span class="file-tag">IpAllowList.java</span><pre><code>/** VULNERÁVEL: o IP de origem não prova identidade. Um pod comprometido na rede passa. */
+public boolean allows(String sourceIp) {
+    return sourceIp.startsWith(internalPrefix);
+}</code></pre></div><p class="hint">Saída real da demo:</p>
+<pre class="where">=================================================================
+Cenário 1 — Antes: confiança pela rede. Um pod comprometido passa
+=================================================================
+  pod comprometido na rede interna (10.0.7.31) → true</pre>
+
+</section><section aria-labelledby="af-h">
+  <span class="eyebrow">Depois</span>
+  <h2 id="af-h">Depois: SVID, política e autorização por operação</h2>
+<p>O SPIFFE ID é normalizado e validado. A política confere uma URI SAN, o trust domain e a validade. Só então a permissão por operação é consultada.</p><div class="split"><div class="codecol"><span class="file-tag">SpiffeId.java</span><pre><code>public static SpiffeId parse(String uri) {
+    if (uri == null || !uri.regionMatches(true, 0, SCHEME, 0, SCHEME.length())) {
+        throw new IllegalArgumentException("esquema deve ser spiffe://");
+    }
+    String rest = uri.substring(SCHEME.length());
+    int slash = rest.indexOf('/');
+    if (slash &lt; 0) {
+        throw new IllegalArgumentException("SPIFFE ID sem path");
+    }
+    return new SpiffeId(rest.substring(0, slash).toLowerCase(Locale.ROOT), rest.substring(slash));
+}</code></pre></div><div class="codecol"><span class="file-tag">WorkloadCertificatePolicy.java</span><pre><code>/** Valida o SVID apresentado. Lança exceção no primeiro problema. */
+public void verify(Presented p, Instant now) {
+    if (p.uriSanCount() != 1) {
+        throw new IllegalArgumentException("SVID exige exatamente uma URI SAN");
+    }
+    if (!expectedTrustDomain.equals(p.issuerTrustDomain())) {
+        throw new IllegalArgumentException("emissor fora do trust domain esperado");
+    }
+    if (!p.id().trustDomain().equals(p.issuerTrustDomain())) {
+        throw new IllegalArgumentException("trust domain do ID diferente do emissor");
+    }
+    if (now.isBefore(p.notBefore()) || !now.isBefore(p.notAfter())) {
+        throw new IllegalArgumentException("certificado fora da validade");
+    }
+    if (Duration.between(p.notBefore(), p.notAfter()).compareTo(maxLifetime) &gt; 0) {
+        throw new IllegalArgumentException("vida útil acima do limite de zero trust");
+    }
+}</code></pre></div></div><div class="codecol"><span class="file-tag">WorkloadCertificatePolicy.java</span><pre><code>/** Autorização por operação, depois da autenticação. */
+public boolean isAllowed(SpiffeId caller, String operation) {
+    return allowedOperations.getOrDefault(caller.uri(), Set.of()).contains(operation);
+}</code></pre></div><p class="hint">Saída real da demo:</p>
+<pre class="where">===================================================
+Cenário 2 — SPIFFE ID: esquema, trust domain e path
+===================================================
+  entrada  = spiffe://Example.ORG/ns/prod/sa/payments
+  trust domain normalizado = example.org
+  path                     = /ns/prod/sa/payments
+  trust domain sem path (spiffe://example.org) → rejeitado: SPIFFE ID sem path
+  path raiz (spiffe://example.org/) → rejeitado: SPIFFE ID de folha exige path não raiz
+  esquema https:// → rejeitado: esquema deve ser spiffe://
+
+==================================================
+Cenário 3 — Validação do SVID depois da cadeia TLS
+==================================================
+  SVID válido (1 URI SAN, 30 min, mesmo trust domain) → aceito
+  duas URI SANs → rejeitado: SVID exige exatamente uma URI SAN
+  emissor de outro domínio → rejeitado: emissor fora do trust domain esperado
+  vida útil de 24 h (limite 1 h) → rejeitado: vida útil acima do limite de zero trust
+  certificado expirado → rejeitado: certificado fora da validade
+
+================================================================
+Cenário 4 — Autenticado não é autorizado: permissão por operação
+================================================================
+  payments → ledger.write   : true
+  payments → ledger.delete  : false
+  web      → ledger.write   : false</pre>
+
+</section><section aria-labelledby="hs-h">
+  <span class="eyebrow">Handshake real</span>
+  <h2 id="hs-h">O handshake decide quem é o par</h2>
+<p>Até aqui a identidade chegava pronta, como dado. No handshake real ela precisa vir de um lugar que o chamador não controla. O certificado é provado no TLS, e a aplicação lê o SPIFFE ID da URI SAN do <b>par autenticado</b>. Um cabeçalho como <code>X-Workload-Id</code> é texto que o cliente escreveu: sem certificado de cliente obrigatório, qualquer um o preenche.</p><div class="codecol"><span class="file-tag">HeaderIdentity.java</span><pre><code>/** VULNERÁVEL: o cabeçalho é texto escolhido por quem chama, e TLS só do servidor não o prova. */
+public static SpiffeId fromHeader(String line) {
+    return SpiffeId.parse(line.substring(HEADER.length()));
+}</code></pre></div><p>A demo sobe um servidor em TLS 1.3 em loopback, com porta efêmera, e emite os certificados na hora com o <code>keytool</code> do JDK: uma CA do trust domain, outra CA que o bundle não contém, e certificados para ledger, payments e web, mais dois casos ruins (outra CA e vencido). O servidor exige certificado de cliente e confia só na CA de <code>example.org</code>.</p><div class="split"><div class="codecol"><span class="file-tag">LedgerServer.java</span><pre><code>this.socket = (SSLServerSocket) ctx.getServerSocketFactory()
+        .createServerSocket(0, 8, InetAddress.getLoopbackAddress());
+this.socket.setEnabledProtocols(new String[]{&quot;TLSv1.3&quot;});
+if (mode == Mode.MTLS) {
+    this.socket.setNeedClientAuth(true); // sem certificado de cliente, o handshake falha
+}</code></pre></div><div class="codecol"><span class="file-tag">LedgerServer.java</span><pre><code>var presented = PeerIdentity.fromSession(s.getSession(), trustDomain); // o cabeçalho é ignorado
+policy.verify(presented, Instant.now());
+caller = presented.id();</code></pre></div></div><div class="codecol"><span class="file-tag">PeerIdentity.java</span><pre><code>/** Lê a folha da cadeia que o handshake autenticou e entrega os campos que a política confere. */
+public static Presented fromSession(SSLSession session, String bundleTrustDomain)
+        throws SSLPeerUnverifiedException, CertificateParsingException {
+    var leaf = (X509Certificate) session.getPeerCertificates()[0];
+    List&lt;String&gt; uris = uriSans(leaf);
+    if (uris.isEmpty()) {
+        throw new IllegalArgumentException(&quot;SVID exige exatamente uma URI SAN&quot;);
+    }
+    return new Presented(SpiffeId.parse(uris.get(0)), uris.size(), bundleTrustDomain,
+            leaf.getNotBefore().toInstant(), leaf.getNotAfter().toInstant());
+}</code></pre></div><p>Um certificado de outra CA com o mesmo SPIFFE ID do payments é recusado no handshake, porque o ID não é prova: a cadeia é. E em TLS 1.3 o cliente conclui o handshake antes de o servidor validar o certificado dele, então o erro só aparece na primeira leitura. Por isso a demo confere também o evento do lado do servidor.</p><div class="sim"><div class="toolbar"><div><span class="group-label">Certificado do cliente</span><div class="seg" data-k="cert"><button data-v="nenhum" aria-pressed="false">nenhum</button><button data-v="outra" aria-pressed="false">outra CA</button><button data-v="vencido" aria-pressed="false">vencido</button><button data-v="payments" aria-pressed="true">payments</button><button data-v="web" aria-pressed="false">web</button></div></div></div><div class="toolbar"><div><span class="group-label">Cabeçalho X-Workload-Id</span><div class="seg" data-k="hdr"><button data-v="nenhum" aria-pressed="true">nenhum</button><button data-v="payments" aria-pressed="false">payments</button><button data-v="web" aria-pressed="false">web</button></div></div><div><span class="group-label">Operação</span><div class="seg" data-k="hop"><button data-v="ledger.write" aria-pressed="true">ledger.write</button><button data-v="ledger.delete" aria-pressed="false">ledger.delete</button></div></div></div><div class="actions"><button id="h-send" class="btn">Conectar</button><button id="h-rst" class="btn">Limpar</button></div><pre class="out" id="h-log">—</pre></div><p class="hint">Saída real da demo:</p>
+<pre class="where">=======================================================================
+Cenário 5 — Antes: TLS só do servidor, a identidade vem de um cabeçalho
+=======================================================================
+  cliente sem certificado, cabeçalho &quot;payments&quot; → 200
+  o servidor considerou o chamador = spiffe://example.org/ns/prod/sa/payments (texto que o cliente escreveu)
+
+===========================================
+Cenário 6 — O handshake decide quem é o par
+===========================================
+  servidor: TLS 1.3, certificado de cliente obrigatório, trust bundle só com a CA de example.org
+  sem certificado de cliente → handshake recusado; a aplicação não viu a requisição
+  certificado de outra CA, mesmo SPIFFE ID do payments → handshake recusado; a aplicação não viu a requisição
+  certificado vencido em 2020, mesma CA → handshake recusado; a aplicação não viu a requisição
+  certificado válido do payments → handshake em TLSv1.3; o servidor leu spiffe://example.org/ns/prod/sa/payments do certificado
+    ledger.write  → 200
+    ledger.delete → 403 (autenticado, sem permissão)
+  o cliente também conferiu o servidor: spiffe://example.org/ns/prod/sa/ledger
+
+====================================================
+Cenário 7 — Um cabeçalho forjado não muda o chamador
+====================================================
+  certificado do web, cabeçalho &quot;payments&quot; → 403; chamador = spiffe://example.org/ns/prod/sa/web
+  certificado do payments, cabeçalho &quot;web&quot;  → 200; chamador = spiffe://example.org/ns/prod/sa/payments</pre>
+</section><section aria-labelledby="st-h">
+  <span class="eyebrow">Estrutura</span>
+  <h2 id="st-h">Três camadas, nenhuma delas é o IP</h2>
+<figure><div class="diagram"><svg viewBox="0 0 680 120" role="img" aria-label="Autenticação acontece na conexão; autorização acontece na operação."><defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs><rect x="0" y="30" width="158" height="60" rx="10" fill="var(--surface)" stroke="var(--accent)" stroke-width="1.5"/><text x="79.0" y="58" text-anchor="middle" font-size="12" fill="var(--fg)" font-family="var(--font-body)">Handshake TLS</text><text x="79.0" y="76" text-anchor="middle" font-size="11" fill="var(--muted)" font-family="var(--font-body)">cadeia e chave</text><line x1="160" y1="60" x2="172" y2="60" stroke="var(--muted)" stroke-width="1.5" marker-end="url(#ar)"/><rect x="174" y="30" width="158" height="60" rx="10" fill="var(--surface)" stroke="var(--accent)" stroke-width="1.5"/><text x="253.0" y="58" text-anchor="middle" font-size="12" fill="var(--fg)" font-family="var(--font-body)">SVID</text><text x="253.0" y="76" text-anchor="middle" font-size="11" fill="var(--muted)" font-family="var(--font-body)">uma URI SAN, emissor</text><line x1="334" y1="60" x2="346" y2="60" stroke="var(--muted)" stroke-width="1.5" marker-end="url(#ar)"/><rect x="348" y="30" width="158" height="60" rx="10" fill="var(--surface)" stroke="var(--accent)" stroke-width="1.5"/><text x="427.0" y="58" text-anchor="middle" font-size="12" fill="var(--fg)" font-family="var(--font-body)">Política</text><text x="427.0" y="76" text-anchor="middle" font-size="11" fill="var(--muted)" font-family="var(--font-body)">validade e vida útil</text><line x1="508" y1="60" x2="520" y2="60" stroke="var(--muted)" stroke-width="1.5" marker-end="url(#ar)"/><rect x="522" y="30" width="158" height="60" rx="10" fill="var(--surface)" stroke="var(--accent)" stroke-width="1.5"/><text x="601.0" y="58" text-anchor="middle" font-size="12" fill="var(--fg)" font-family="var(--font-body)">Operação</text><text x="601.0" y="76" text-anchor="middle" font-size="11" fill="var(--muted)" font-family="var(--font-body)">quem pode o quê</text></svg></div><figcaption class="hint">Autenticação acontece na conexão; autorização acontece na operação.</figcaption></figure><p>Cada camada falha de forma diferente, e a mensagem de erro precisa dizer em qual delas. Isso ajuda a diagnosticar sem vazar detalhes.</p>
+</section><section aria-labelledby="nu-h">
+  <span class="eyebrow">Limites</span>
+  <h2 id="nu-h">Trade-offs e o que fica fora</h2>
+<div class="notes"><div class="note ok"><h3>O que se ganha</h3><p><p>Identidade verificável por conexão, rotação de certificado de vida curta e permissão por operação, independente da rede.</p></p></div><div class="note warn"><h3>Custo operacional</h3><p><p>PKI, emissão e rotação automáticas (SPIRE, ou o mesh) e observabilidade de certificados. Sem automação, certificados expirados derrubam produção.</p></p></div><div class="note bad"><h3>Fora desta demo</h3><p><p>Rotação e revogação. O handshake roda de verdade, mas só em loopback e com uma PKI de laboratório; emissão automática, renovação antes do vencimento e revogação (CRL, OCSP ou só vida curta) continuam fora.</p></p></div></div>
+</section><section aria-labelledby="nb-h">
+  <span class="eyebrow">Vizinhos</span>
+  <h2 id="nb-h">Perguntas parecidas, respostas diferentes</h2>
+<div class="table-wrap"><table class="t"><thead><tr><th>Vizinho</th><th>Como se relaciona</th></tr></thead><tbody><tr><td><a href="https://flaviolovatti.github.io/system-design-learning/traffic/93-api-gateway.html">API gateway e BFF (system-design-learning, 93)</a></td><td>O gateway termina a borda; o mTLS protege o trecho interno que o gateway atravessa.</td></tr><tr><td><a href="06-authorization-zanzibar.html">Autorização: RBAC × ABAC × ReBAC (Zanzibar) (06)</a></td><td>Autorização de granularidade fina, depois de a identidade já estar verificada.</td></tr></tbody></table></div>
+</section><section aria-labelledby="ap-h">
+  <span class="eyebrow">Onde aparece</span>
+  <h2 id="ap-h">Casos reais</h2>
+<div class="cases"><div class="case"><span class="who">Google</span><h3>BeyondCorp</h3><p>Descrito em 2014: acesso decidido pelo dispositivo e pela identidade do usuário, não pela rede.</p></div><div class="case"><span class="who">CNCF</span><h3>SPIFFE e SPIRE</h3><p>SPIFFE define o formato da identidade; SPIRE é a implementação de referência e é projeto graduado da CNCF.</p></div><div class="case"><span class="who">Service meshes</span><h3>mTLS por padrão</h3><p>Istio e Linkerd automatizam mTLS entre pods com certificados de vida curta.</p></div></div>
+</section><section aria-labelledby="iv-h">
+  <span class="eyebrow">Entrevista</span>
+  <h2 id="iv-h">Perguntas que costumam cair</h2>
+<ol class="qa"><li><b>Por que não confiar no IP da rede interna?</b> Porque o IP prova onde a conexão está, não quem a iniciou. Um workload comprometido na mesma rede herda a confiança.</li><li><b>Por que exigir exatamente uma URI SAN?</b> Para que a identidade seja inequívoca. Mais de uma URI abre ambiguidade sobre quem o certificado representa.</li><li><b>mTLS basta para autorizar?</b> Não. Autentica o chamador. Quem pode fazer cada operação é outra decisão, tomada por política.</li><li><b>Por que não ler o SPIFFE ID de um cabeçalho, se a conexão já é TLS?</b> Porque TLS só do servidor não prova nada sobre o cliente, e o cabeçalho é texto que ele escolhe. A identidade vem do certificado do par, depois do handshake com certificado de cliente obrigatório.</li></ol>
+</section><section aria-labelledby="rn-h">
+  <span class="eyebrow">Rodando o exemplo</span>
+  <h2 id="rn-h">Como rodar e o que a demo confere</h2>
+<p>Pela raiz do repositório:</p>
+<pre class="where">./mvnw -q compile exec:java -Dexec.args=05
+java -jar target/seguranca-1.0-SNAPSHOT.jar mtls</pre><p class="hint">Saída real da demo:</p>
+<pre class="where">=================================================================
+Cenário 1 — Antes: confiança pela rede. Um pod comprometido passa
+=================================================================
+  pod comprometido na rede interna (10.0.7.31) → true
+
+===================================================
+Cenário 2 — SPIFFE ID: esquema, trust domain e path
+===================================================
+  entrada  = spiffe://Example.ORG/ns/prod/sa/payments
+  trust domain normalizado = example.org
+  path                     = /ns/prod/sa/payments
+  trust domain sem path (spiffe://example.org) → rejeitado: SPIFFE ID sem path
+  path raiz (spiffe://example.org/) → rejeitado: SPIFFE ID de folha exige path não raiz
+  esquema https:// → rejeitado: esquema deve ser spiffe://
+
+==================================================
+Cenário 3 — Validação do SVID depois da cadeia TLS
+==================================================
+  SVID válido (1 URI SAN, 30 min, mesmo trust domain) → aceito
+  duas URI SANs → rejeitado: SVID exige exatamente uma URI SAN
+  emissor de outro domínio → rejeitado: emissor fora do trust domain esperado
+  vida útil de 24 h (limite 1 h) → rejeitado: vida útil acima do limite de zero trust
+  certificado expirado → rejeitado: certificado fora da validade
+
+================================================================
+Cenário 4 — Autenticado não é autorizado: permissão por operação
+================================================================
+  payments → ledger.write   : true
+  payments → ledger.delete  : false
+  web      → ledger.write   : false
+
+=======================================================================
+Cenário 5 — Antes: TLS só do servidor, a identidade vem de um cabeçalho
+=======================================================================
+  cliente sem certificado, cabeçalho &quot;payments&quot; → 200
+  o servidor considerou o chamador = spiffe://example.org/ns/prod/sa/payments (texto que o cliente escreveu)
+
+===========================================
+Cenário 6 — O handshake decide quem é o par
+===========================================
+  servidor: TLS 1.3, certificado de cliente obrigatório, trust bundle só com a CA de example.org
+  sem certificado de cliente → handshake recusado; a aplicação não viu a requisição
+  certificado de outra CA, mesmo SPIFFE ID do payments → handshake recusado; a aplicação não viu a requisição
+  certificado vencido em 2020, mesma CA → handshake recusado; a aplicação não viu a requisição
+  certificado válido do payments → handshake em TLSv1.3; o servidor leu spiffe://example.org/ns/prod/sa/payments do certificado
+    ledger.write  → 200
+    ledger.delete → 403 (autenticado, sem permissão)
+  o cliente também conferiu o servidor: spiffe://example.org/ns/prod/sa/ledger
+
+====================================================
+Cenário 7 — Um cabeçalho forjado não muda o chamador
+====================================================
+  certificado do web, cabeçalho &quot;payments&quot; → 403; chamador = spiffe://example.org/ns/prod/sa/web
+  certificado do payments, cabeçalho &quot;web&quot;  → 200; chamador = spiffe://example.org/ns/prod/sa/payments
+
+=========================================
+Concluído: todas as conferências passaram
+=========================================</pre>
+</section>
+</main>
+<script>
+
+(() => {
+const $ = id => document.getElementById(id);
+let mode = 'rede', quem = 'payments', op = 'ledger.write', log = [];
+const sel = (k, set) => document.querySelectorAll('.seg[data-k=' + k + '] button').forEach(b => b.addEventListener('click', () => {
+  set(b.dataset.v); document.querySelectorAll('.seg[data-k=' + k + '] button').forEach(x => x.setAttribute('aria-pressed', x === b)); }));
+sel('modo', v => mode = v); sel('quem', v => quem = v); sel('op', v => op = v);
+const who = {payments: 'spiffe://example.org/ns/prod/sa/payments', web: 'spiffe://example.org/ns/prod/sa/web',
+  comprometido: 'sem certificado (pod da rede interna, 10.0.7.31)', externo: 'sem certificado (internet)'};
+const allowed = {'spiffe://example.org/ns/prod/sa/payments': ['ledger.write']};
+function send(){
+  const line = '[' + mode + '] ' + quem + ' → ' + op + ': ';
+  if (mode === 'rede') {
+    const internal = quem !== 'externo';
+    log.push(line + (internal ? '200 (IP interno: confiança por rede)' : '403 (fora da rede)') +
+      (internal && quem === 'comprometido' ? '   ← o pod comprometido também passa' : ''));
+  } else {
+    if (quem === 'comprometido' || quem === 'externo') { log.push(line + 'FALHA NO HANDSHAKE: sem certificado de cliente'); }
+    else {
+      const id = who[quem];
+      if ((allowed[id] || []).includes(op)) log.push(line + '200 (SVID válido e operação permitida)');
+      else log.push(line + '403 (autenticado, mas sem permissão para ' + op + ')');
+    }
+  }
+  $('m-log').textContent = log.join('\n');
+}
+$('m-send').onclick = send;
+$('m-rst').onclick = () => { log = []; $('m-log').textContent = '—'; };
+})();
+
+(() => {
+const $ = id => document.getElementById(id);
+let cert = 'payments', hdr = 'nenhum', hop = 'ledger.write', hlog = [];
+const sel = (k, set) => document.querySelectorAll('.seg[data-k=' + k + '] button').forEach(b => b.addEventListener('click', () => {
+  set(b.dataset.v); document.querySelectorAll('.seg[data-k=' + k + '] button').forEach(x => x.setAttribute('aria-pressed', x === b)); }));
+sel('cert', v => cert = v); sel('hdr', v => hdr = v); sel('hop', v => hop = v);
+const fail = {nenhum: 'o servidor exige certificado de cliente', outra: 'a cadeia não fecha no trust bundle de example.org', vencido: 'certificado fora da validade'};
+const ids = {payments: 'spiffe://example.org/ns/prod/sa/payments', web: 'spiffe://example.org/ns/prod/sa/web'};
+$('h-send').onclick = () => {
+  const head = 'cert=' + cert + ', cabeçalho=' + hdr + ', ' + hop + ': ';
+  if (fail[cert]) { hlog.push(head + 'handshake recusado (' + fail[cert] + '); a aplicação não vê a requisição'); }
+  else {
+    const caller = ids[cert];
+    const ok = caller.endsWith('/payments') && hop === 'ledger.write';
+    hlog.push(head + (ok ? '200' : '403') + '; chamador = ' + caller + (hdr !== 'nenhum' && ids[hdr] !== caller ? ' (o cabeçalho "' + hdr + '" foi ignorado)' : ''));
+  }
+  $('h-log').textContent = hlog.join('\n');
+};
+$('h-rst').onclick = () => { hlog = []; $('h-log').textContent = '—'; };
+})();
+
+</script>
+</html>

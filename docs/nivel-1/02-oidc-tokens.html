@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>OIDC e ciclo de vida de tokens</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;600&family=Space+Grotesk:wght@500;700&display=swap">
+<link rel="stylesheet" href="../assets/caderno.css">
+<style>
+/* Tokens de cor: mesmos valores do caderno de API, nas duas variantes de tema. */
+:root { --bg: #F2F5F8; --surface: #FFFFFF; --fg: #16202A; --muted: #556575; --line: #D3DCE5; --accent: #0F6E7A; --accent-soft: #DDF0F2; --ok: #1B8656; --ok-soft: #DDF1E6; --warn: #A86A00; --warn-soft: #F8EBCF; --bad: #C13838; --bad-soft: #F8E0E0; --code-bg: #E7EDF3; }
+:root[data-theme="dark"] {
+  --bg: #0F151B; --surface: #172029; --fg: #E3EAF1; --muted: #98A8B8; --line: #2B3946;
+  --accent: #5CC6D3; --accent-soft: #12303A; --ok: #3EC085; --ok-soft: #12301F;
+  --warn: #E8B04A; --warn-soft: #3A2C10; --bad: #F26B6B; --bad-soft: #3A1717; --code-bg: #121A22;
+  color-scheme: dark;
+}
+.btn { font: inherit; padding: 7px 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); color: var(--fg); cursor: pointer; }
+.btn:hover { border-color: var(--accent); }
+.btn.on { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.out { font-family: var(--font-mono); font-size: 0.8rem; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--code-bg); border-radius: 8px; padding: 10px 12px; margin: 0; }
+.ids { display: flex; flex-wrap: wrap; gap: 4px; font-family: var(--font-mono); font-size: 0.8rem; }
+.ids span { padding: 1px 7px; border-radius: 6px; background: var(--code-bg); }
+.ids span.bad { background: var(--bad-soft); color: var(--bad); }
+.ids span.ok { background: var(--ok-soft); color: var(--ok); }
+.gate { display: flex; justify-content: space-between; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 0.9rem; }
+.gate b { font-family: var(--font-mono); }
+.gate.ok b { color: var(--ok); } .gate.bad b { color: var(--bad); }
+.idx-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; }
+.idx-card { display: flex; flex-direction: column; gap: 6px; padding: 16px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; text-decoration: none; color: var(--fg); }
+.idx-card:hover { border-color: var(--accent); }
+.idx-card span:last-child { color: var(--muted); font-size: 0.9rem; }
+.qa li { margin-bottom: 10px; }
+.field { display: flex; flex-direction: column; gap: 4px; font-size: 0.85rem; color: var(--muted); }
+.field input { width: 260px; }
+</style>
+<main>
+<header style="display:flex;flex-direction:column;gap:14px">
+  <nav class="series" aria-label="Exemplos">
+    <a href="../index.html">índice</a>
+    <a href="01-oauth-pkce.html">01 OAuth 2.1 com PKCE</a>
+    <a href="02-oidc-tokens.html" aria-current="page">02 OIDC e ciclo de vida de tokens</a>
+    <a href="03-jwt-jwks.html">03 JWT assimétrico com JWKS</a>
+    <a href="04-session-vs-jwt.html">04 Autenticação: sessão × JWT</a>
+    <a href="../nivel-2/05-mtls-zero-trust.html">05 mTLS e zero trust</a>
+    <a href="../nivel-2/06-authorization-zanzibar.html">06 Autorização: RBAC × ABAC × ReBAC (Zanzibar)</a>
+    <a href="../nivel-3/07-envelope-encryption.html">07 Segredos e chaves: envelope encryption</a>
+    <a href="../nivel-3/08-stride-owasp-api.html">08 STRIDE e OWASP API Top 10</a>
+    <a href="../nivel-3/09-supply-chain.html">09 Cadeia de suprimentos: SBOM e SLSA</a>
+  </nav>
+  <span class="eyebrow">02 · Nível 1 · Identidade</span>
+  <h1>OIDC e ciclo de vida de tokens</h1>
+  <p class="lede">O ID token diz quem entrou; o refresh token é o que mais dói perder. Este exemplo mostra por que ele precisa girar e como se detecta o reuso.</p>
+</header>
+<section aria-labelledby="ex-h">
+  <span class="eyebrow">Explicação</span>
+  <h2 id="ex-h">ID token, refresh token e prova de posse</h2>
+<p>OIDC é uma camada de identidade sobre OAuth 2.0: o <b>ID token</b> é um JWT que diz quem autenticou, para qual cliente e até quando; o <b>access token</b> diz o que pode ser feito numa API. Confundir os dois, ou aceitar um ID token onde se espera um access token, é um erro clássico. O ID token precisa de validação própria: <code>iss</code> do emissor esperado, <code>aud</code> igual ao seu client_id, <code>exp</code> no futuro e <code>nonce</code> igual ao que você enviou, para barrar replay.</p><p>O refresh token é o token mais valioso do sistema, porque vive longo e troca por novos access tokens. Se for estático, quem o roubar tem acesso para sempre. A defesa é <b>rotação</b>: cada uso invalida o token e emite outro na mesma família. Se um token já usado reaparece, ou o clone ou o cliente legítimo foi comprometido, então a família inteira é revogada. DPoP (RFC 9449, setembro de 2023) vai além e prende o token à chave do cliente, com uma prova assinada por requisição, que também precisa de anti-replay por <code>jti</code> e janela de tempo.</p><p><b>Quando usar:</b> sempre que houver login de usuário e refresh token. <b>Quando não usar:</b> tokens de máquina para máquina com client credentials não têm refresh token e não precisam dessa mecânica. O trade-off é latência e estado: rotação exige guardar a família no servidor.</p>
+</section><section aria-labelledby="sim-h">
+  <span class="eyebrow">Simulador</span>
+  <h2 id="sim-h">Refresh token estático × rotação com detecção de reuso</h2>
+<p class="hint">Compare um refresh token estático com a rotação. No modo rotação, o cliente legítimo renova e depois o atacante reusa o token antigo: veja a família inteira ser revogada.</p><div class="sim"><div class="toolbar"><div><span class="group-label">Modo</span><div class="seg" data-k="modo"><button data-v="estatico" aria-pressed="true">Token estático</button><button data-v="rotacao" aria-pressed="false">Rotação com reuso</button></div></div></div><div class="actions"><button id="t-renew" class="btn">Cliente renova</button><button id="t-reuse" class="btn">Atacante reusa o token antigo</button><button id="t-rst" class="btn">Reiniciar</button></div><div class="board"><div class="card"><h3>Tokens</h3><pre class="out" id="t-state"></pre></div><div class="card"><h3>Log</h3><pre class="out" id="t-log"></pre></div></div></div>
+</section><section aria-labelledby="pb-h">
+  <span class="eyebrow">O problema</span>
+  <h2 id="pb-h">Antes: refresh token longo e reutilizável</h2>
+<p>Um refresh token que nunca muda é uma senha de longa duração. O servidor não tem como distinguir o cliente do clone.</p><div class="codecol"><span class="file-tag">LongLivedRefreshToken.java</span><pre><code>/** VULNERÁVEL: nenhum estado é alterado. Cliente legítimo e clone usam o mesmo valor. */
+public boolean refresh(String presented) {
+    return token.equals(presented) &amp;&amp; !revoked.contains(token);
+}</code></pre></div><p class="hint">Saída real da demo:</p>
+<pre class="where">=======================================================================
+Cenário 1 — Antes: refresh token estático. Quem roubar, usa para sempre
+=======================================================================
+  cliente legítimo renova → true
+  atacante com a mesma cópia renova → true</pre>
+
+</section><section aria-labelledby="af-h">
+  <span class="eyebrow">Depois</span>
+  <h2 id="af-h">Depois: rotação, detecção de reuso e claims conferidos</h2>
+<p>Cada renovação troca o token. Reusar um token já trocado revoga a família. O ID token passa por checagem explícita de claims.</p><div class="split"><div class="codecol"><span class="file-tag">RefreshTokenService.java</span><pre><code>/** Consome o token apresentado e emite o próximo na mesma família. */
+public synchronized Issued rotate(String presented, String presenterKeyThumbprint) {
+    Entry e = tokens.get(presented);
+    if (e == null) {
+        throw new InvalidTokenException("token desconhecido");
+    }
+    if (revokedFamilies.contains(e.familyId())) {
+        throw new InvalidTokenException("família revogada");
+    }
+    if (!e.keyThumbprint().equals(presenterKeyThumbprint)) {
+        throw new InvalidTokenException("chave do apresentador não confere com a do token");
+    }
+    if (e.used()) {
+        // token já rotacionado foi apresentado de novo: clone ou vazamento
+        revokedFamilies.add(e.familyId());
+        throw new ReuseDetectedException("reuso detectado; família revogada");
+    }
+    tokens.put(presented, new Entry(e.familyId(), e.keyThumbprint(), true));
+    String next = newId();
+    tokens.put(next, new Entry(e.familyId(), e.keyThumbprint(), false));
+    return new Issued(next, e.familyId());
+}</code></pre></div><div class="codecol"><span class="file-tag">IdTokenValidator.java</span><pre><code>public static void validate(Claims c, String expectedIss, String expectedAud,
+                            String expectedNonce, Instant now) {
+    if (!expectedIss.equals(c.iss())) {
+        throw new IllegalArgumentException("iss inesperado");
+    }
+    if (!expectedAud.equals(c.aud())) {
+        throw new IllegalArgumentException("aud não é este cliente");
+    }
+    if (!now.isBefore(c.exp())) {
+        throw new IllegalArgumentException("id_token expirado");
+    }
+    if (!expectedNonce.equals(c.nonce())) {
+        throw new IllegalArgumentException("nonce não confere: replay");
+    }
+}</code></pre></div></div><div class="codecol"><span class="file-tag">DpopProofChecker.java</span><pre><code>public synchronized void check(String jti, Instant issuedAt, Instant now) {
+    if (issuedAt.isBefore(now.minus(maxAge)) || issuedAt.isAfter(now.plus(FUTURE_SKEW))) {
+        throw new IllegalArgumentException("prova fora da janela de tempo");
+    }
+    seenJti.entrySet().removeIf(en -&gt; en.getValue().isBefore(now.minus(maxAge)));
+    if (seenJti.putIfAbsent(jti, issuedAt) != null) {
+        throw new IllegalArgumentException("jti já usado: replay");
+    }
+}</code></pre></div><p class="hint">Saída real da demo:</p>
+<pre class="where">==================================================
+Cenário 2 — Depois: cada uso troca o refresh token
+==================================================
+  token antigo ativo?  false
+  token novo ativo?    true
+  mesma família?       true
+
+==========================================================
+Cenário 3 — Reuso do token antigo revoga a família inteira
+==========================================================
+  reuso → reuso detectado; família revogada
+  token do cliente legítimo ainda ativo? false
+
+=================================================================
+Cenário 4 — Token preso à chave (DPoP): outra chave não rotaciona
+=================================================================
+  key-B apresenta o token → chave do apresentador não confere com a do token</pre>
+
+</section><section aria-labelledby="st-h">
+  <span class="eyebrow">Estrutura</span>
+  <h2 id="st-h">Uma família, muitos tokens, uma revogação</h2>
+<figure><div class="diagram"><svg viewBox="0 0 680 120" role="img" aria-label="Quando um token já usado reaparece, a família inteira é revogada."><defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs><rect x="0" y="30" width="158" height="60" rx="10" fill="var(--surface)" stroke="var(--accent)" stroke-width="1.5"/><text x="79.0" y="58" text-anchor="middle" font-size="12" fill="var(--fg)" font-family="var(--font-body)">Login</text><text x="79.0" y="76" text-anchor="middle" font-size="11" fill="var(--muted)" font-family="var(--font-body)">família nova</text><line x1="160" y1="60" x2="172" y2="60" stroke="var(--muted)" stroke-width="1.5" marker-end="url(#ar)"/><rect x="174" y="30" width="158" height="60" rx="10" fill="var(--surface)" stroke="var(--accent)" stroke-width="1.5"/><text x="253.0" y="58" text-anchor="middle" font-size="12" fill="var(--fg)" font-family="var(--font-body)">Renova</text><text x="253.0" y="76" text-anchor="middle" font-size="11" fill="var(--muted)" font-family="var(--font-body)">token N → N+1</text><line x1="334" y1="60" x2="346" y2="60" stroke="var(--muted)" stroke-width="1.5" marker-end="url(#ar)"/><rect x="348" y="30" width="158" height="60" rx="10" fill="var(--surface)" stroke="var(--accent)" stroke-width="1.5"/><text x="427.0" y="58" text-anchor="middle" font-size="12" fill="var(--fg)" font-family="var(--font-body)">Reuso</text><text x="427.0" y="76" text-anchor="middle" font-size="11" fill="var(--muted)" font-family="var(--font-body)">token N de novo</text><line x1="508" y1="60" x2="520" y2="60" stroke="var(--muted)" stroke-width="1.5" marker-end="url(#ar)"/><rect x="522" y="30" width="158" height="60" rx="10" fill="var(--surface)" stroke="var(--accent)" stroke-width="1.5"/><text x="601.0" y="58" text-anchor="middle" font-size="12" fill="var(--fg)" font-family="var(--font-body)">Revoga</text><text x="601.0" y="76" text-anchor="middle" font-size="11" fill="var(--muted)" font-family="var(--font-body)">família inteira</text></svg></div><figcaption class="hint">Quando um token já usado reaparece, a família inteira é revogada.</figcaption></figure><p>A família é o que conecta os tokens de uma mesma sessão de login. Sem ela, a detecção de reuso não teria a quem aplicar a revogação.</p>
+</section><section aria-labelledby="nu-h">
+  <span class="eyebrow">Limites</span>
+  <h2 id="nu-h">Trade-offs de rotação e DPoP</h2>
+<div class="notes"><div class="note ok"><h3>Rotação</h3><p><p>Limita o dano de um vazamento ao intervalo entre duas renovações e dá sinal claro de clone.</p></p></div><div class="note warn"><h3>Rotação tem custo</h3><p><p>Requer estado no servidor e lida mal com concorrência: duas abas renovando ao mesmo tempo podem disparar reuso falso. A janela de tolerância precisa ser decidida, não herdada.</p></p></div><div class="note bad"><h3>Fora do escopo desta demo</h3><p><p>A verificação da assinatura do ID token e da prova DPoP são pré-requisitos e não estão aqui. Sem elas, nenhuma claim é confiável. A assinatura de um JWT com a chave pública do JWKS está no <a href="03-jwt-jwks.html">JWT assimétrico com JWKS (03)</a>.</p></p></div></div>
+</section><section aria-labelledby="nb-h">
+  <span class="eyebrow">Vizinhos</span>
+  <h2 id="nb-h">Perguntas parecidas, respostas diferentes</h2>
+<div class="table-wrap"><table class="t"><thead><tr><th>Vizinho</th><th>Como se relaciona</th></tr></thead><tbody><tr><td><a href="04-session-vs-jwt.html">Autenticação: sessão × JWT (04)</a></td><td>Onde o estado de sessão vive: no servidor, no token, ou nos dois. A rotação de refresh token só existe porque há um token de longa duração.</td></tr><tr><td><a href="../nivel-2/06-authorization-zanzibar.html">Autorização: RBAC × ABAC × ReBAC (Zanzibar) (06)</a></td><td>Depois de autenticar, quem decide o que o token pode fazer.</td></tr><tr><td><a href="03-jwt-jwks.html">JWT assimétrico com JWKS (03)</a></td><td>A assinatura que este exemplo deixa de fora: ES256, a chave escolhida pelo kid no JWKS e os ataques contra um verificador que obedece o cabeçalho.</td></tr></tbody></table></div>
+</section><section aria-labelledby="ap-h">
+  <span class="eyebrow">Onde aparece</span>
+  <h2 id="ap-h">Casos reais</h2>
+<div class="cases"><div class="case"><span class="who">RFC 9449</span><h3>DPoP</h3><p>Publicada em setembro de 2023: prova por requisição, token preso à chave pública do cliente.</p></div><div class="case"><span class="who">Auth0</span><h3>Rotação com detecção de reuso</h3><p>A plataforma documenta rotação de refresh token e revogação da família quando há reuso.</p></div><div class="case"><span class="who">Rascunho OAuth 2.1</span><h3>Refresh token</h3><p>Exige rotação para clientes públicos e restringe o refresh token a quem o emitiu.</p></div></div>
+</section><section aria-labelledby="iv-h">
+  <span class="eyebrow">Entrevista</span>
+  <h2 id="iv-h">Perguntas que costumam cair</h2>
+<ol class="qa"><li><b>Por que o ID token não serve como access token?</b> Ele é para o cliente, não para a API. A audiência do access token é a API; a do ID token é o cliente.</li><li><b>Rotação resolve o roubo de token?</b> Reduz a janela e detecta o reuso, mas não impede o uso entre duas renovações. Para isso vêm DPoP e vida curta.</li><li><b>Por que nonce, se já há state?</b> State protege o redirect contra CSRF; nonce amarra o ID token à sessão e barra replay.</li></ol>
+</section><section aria-labelledby="rn-h">
+  <span class="eyebrow">Rodando o exemplo</span>
+  <h2 id="rn-h">Como rodar e o que a demo confere</h2>
+<p>Pela raiz do repositório:</p>
+<pre class="where">./mvnw -q compile exec:java -Dexec.args=02
+java -jar target/seguranca-1.0-SNAPSHOT.jar tokens</pre><p class="hint">Saída real da demo:</p>
+<pre class="where">=======================================================================
+Cenário 1 — Antes: refresh token estático. Quem roubar, usa para sempre
+=======================================================================
+  cliente legítimo renova → true
+  atacante com a mesma cópia renova → true
+
+==================================================
+Cenário 2 — Depois: cada uso troca o refresh token
+==================================================
+  token antigo ativo?  false
+  token novo ativo?    true
+  mesma família?       true
+
+==========================================================
+Cenário 3 — Reuso do token antigo revoga a família inteira
+==========================================================
+  reuso → reuso detectado; família revogada
+  token do cliente legítimo ainda ativo? false
+
+=================================================================
+Cenário 4 — Token preso à chave (DPoP): outra chave não rotaciona
+=================================================================
+  key-B apresenta o token → chave do apresentador não confere com a do token
+
+========================================================
+Cenário 5 — ID token: iss, aud, exp e nonce são checados
+========================================================
+  token válido → aceito
+  nonce diferente (replay) → rejeitado: nonce não confere: replay
+  token expirado → rejeitado: id_token expirado
+  aud de outro cliente → rejeitado: aud não é este cliente
+
+=============================================================
+Cenário 6 — DPoP: prova repetida e prova velha são rejeitadas
+=============================================================
+  primeira prova (jti-1) → aceita
+  mesmo jti de novo (replay) → rejeitado: jti já usado: replay
+  prova emitida há 120 s, janela de 60 s → rejeitado: prova fora da janela de tempo
+
+=========================================
+Concluído: todas as conferências passaram
+=========================================</pre>
+</section>
+</main>
+<script>
+
+(() => {
+const $ = id => document.getElementById(id);
+let mode = 'estatico', st;
+function reset(){ st = {tokens: [{id:'rt-1', used:false}], cur:'rt-1', revoked:false, log:[], n:1}; render(); }
+function render(){
+  $('t-state').textContent = st.tokens.map(t => t.id + (t.used ? ' usado' : ' ativo') + (t.id === st.cur ? '  ← atual' : '')).join('\n') +
+    '\nfamília: ' + (st.revoked ? 'REVOGADA' : 'válida');
+  $('t-log').textContent = st.log.join('\n') || '—';
+}
+function live(id){ const t = st.tokens.find(x => x.id === id); return t && !t.used && !st.revoked; }
+$('t-renew').onclick = () => {
+  if (mode === 'estatico') { st.log.push('cliente renova com rt-1 → 200 (token continua válido)'); return render(); }
+  if (!live(st.cur)) { st.log.push('cliente renova → 401: família revogada'); return render(); }
+  const old = st.cur; st.tokens.find(x => x.id === old).used = true; st.n++; const nid = 'rt-' + st.n; st.tokens.push({id: nid, used: false}); st.cur = nid;
+  st.log.push('cliente renova ' + old + ' → 200, emitido ' + nid + ' (' + old + ' agora inválido)'); render();
+};
+$('t-reuse').onclick = () => {
+  if (mode === 'estatico') { st.log.push('atacante usa rt-1 → 200: ACESSO CONCEDIDO (token estático)'); return render(); }
+  const first = st.tokens[0];
+  if (st.tokens.length === 1 && !first.used) { st.log.push('atacante ainda não tem um token antigo: faça o cliente renovar antes'); return render(); }
+  if (first.used) { st.revoked = true; st.log.push('atacante reusa ' + first.id + ' → REUSO DETECTADO: família revogada, o token do cliente também morre'); }
+  else { st.log.push('atacante reusa ' + first.id + ' → 200'); }
+  render();
+};
+$('t-rst').onclick = reset;
+document.querySelectorAll('.seg[data-k=modo] button').forEach(b => b.addEventListener('click', () => {
+  mode = b.dataset.v; document.querySelectorAll('.seg[data-k=modo] button').forEach(x => x.setAttribute('aria-pressed', x === b)); reset(); }));
+reset();
+})();
+
+</script>
+</html>

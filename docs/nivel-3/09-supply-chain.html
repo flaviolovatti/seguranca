@@ -1,0 +1,258 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Cadeia de suprimentos: SBOM e SLSA</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;600&family=Space+Grotesk:wght@500;700&display=swap">
+<link rel="stylesheet" href="../assets/caderno.css">
+<style>
+/* Tokens de cor: mesmos valores do caderno de API, nas duas variantes de tema. */
+:root { --bg: #F2F5F8; --surface: #FFFFFF; --fg: #16202A; --muted: #556575; --line: #D3DCE5; --accent: #0F6E7A; --accent-soft: #DDF0F2; --ok: #1B8656; --ok-soft: #DDF1E6; --warn: #A86A00; --warn-soft: #F8EBCF; --bad: #C13838; --bad-soft: #F8E0E0; --code-bg: #E7EDF3; }
+:root[data-theme="dark"] {
+  --bg: #0F151B; --surface: #172029; --fg: #E3EAF1; --muted: #98A8B8; --line: #2B3946;
+  --accent: #5CC6D3; --accent-soft: #12303A; --ok: #3EC085; --ok-soft: #12301F;
+  --warn: #E8B04A; --warn-soft: #3A2C10; --bad: #F26B6B; --bad-soft: #3A1717; --code-bg: #121A22;
+  color-scheme: dark;
+}
+.btn { font: inherit; padding: 7px 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); color: var(--fg); cursor: pointer; }
+.btn:hover { border-color: var(--accent); }
+.btn.on { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.out { font-family: var(--font-mono); font-size: 0.8rem; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--code-bg); border-radius: 8px; padding: 10px 12px; margin: 0; }
+.ids { display: flex; flex-wrap: wrap; gap: 4px; font-family: var(--font-mono); font-size: 0.8rem; }
+.ids span { padding: 1px 7px; border-radius: 6px; background: var(--code-bg); }
+.ids span.bad { background: var(--bad-soft); color: var(--bad); }
+.ids span.ok { background: var(--ok-soft); color: var(--ok); }
+.gate { display: flex; justify-content: space-between; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 0.9rem; }
+.gate b { font-family: var(--font-mono); }
+.gate.ok b { color: var(--ok); } .gate.bad b { color: var(--bad); }
+.idx-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; }
+.idx-card { display: flex; flex-direction: column; gap: 6px; padding: 16px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; text-decoration: none; color: var(--fg); }
+.idx-card:hover { border-color: var(--accent); }
+.idx-card span:last-child { color: var(--muted); font-size: 0.9rem; }
+.qa li { margin-bottom: 10px; }
+.field { display: flex; flex-direction: column; gap: 4px; font-size: 0.85rem; color: var(--muted); }
+.field input { width: 260px; }
+</style>
+<main>
+<header style="display:flex;flex-direction:column;gap:14px">
+  <nav class="series" aria-label="Exemplos">
+    <a href="../index.html">índice</a>
+    <a href="../nivel-1/01-oauth-pkce.html">01 OAuth 2.1 com PKCE</a>
+    <a href="../nivel-1/02-oidc-tokens.html">02 OIDC e ciclo de vida de tokens</a>
+    <a href="../nivel-1/03-jwt-jwks.html">03 JWT assimétrico com JWKS</a>
+    <a href="../nivel-1/04-session-vs-jwt.html">04 Autenticação: sessão × JWT</a>
+    <a href="../nivel-2/05-mtls-zero-trust.html">05 mTLS e zero trust</a>
+    <a href="../nivel-2/06-authorization-zanzibar.html">06 Autorização: RBAC × ABAC × ReBAC (Zanzibar)</a>
+    <a href="07-envelope-encryption.html">07 Segredos e chaves: envelope encryption</a>
+    <a href="08-stride-owasp-api.html">08 STRIDE e OWASP API Top 10</a>
+    <a href="09-supply-chain.html" aria-current="page">09 Cadeia de suprimentos: SBOM e SLSA</a>
+  </nav>
+  <span class="eyebrow">09 · Nível 3 · Proteger</span>
+  <h1>Cadeia de suprimentos: SBOM e SLSA</h1>
+  <p class="lede">O artefato que roda em produção precisa provar de onde veio e do que é feito. Digest, proveniência e SBOM são as três provas, e o gate confere todas antes do deploy.</p>
+</header>
+<section aria-labelledby="ex-h">
+  <span class="eyebrow">Explicação</span>
+  <h2 id="ex-h">Digest, proveniência e SBOM antes do deploy</h2>
+<p>A cadeia de suprimentos de software é tudo o que entra no artefato antes do deploy: código, dependências, ferramentas de build e o próprio pipeline. Três perguntas fecham o problema. <b>O que é este artefato?</b> Resposta: um digest, não um nome nem uma tag. <b>Quem o construiu e a partir de que código?</b> Resposta: proveniência, um atestado de build. <b>Do que ele é feito?</b> Resposta: um SBOM, conferido contra o lockfile.</p><p>SLSA (na versão 1.2 atual) organiza isso em níveis de maturidade. O ponto central é que o atestado de proveniência é gerado pelo builder, não pelo desenvolvedor, e que o gate de release confere o builder, o repositório e a ref antes de liberar. Em produção, o atestado precisa ser assinado e a assinatura verificada; esta demo deixa isso de fora e declara o limite.</p><p><b>Quando usar:</b> qualquer artefato que vai para produção, com mais de um time ou com dependências de terceiros. <b>Quando não usar:</b> protótipos sem deploy. O trade-off é o custo de pipeline e a disciplina de travar versões, que um time pequeno sente primeiro.</p>
+</section><section aria-labelledby="sim-h">
+  <span class="eyebrow">Simulador</span>
+  <h2 id="sim-h">Falhas na cadeia contra os dois modelos</h2>
+<p class="hint">Escolha o modelo de deploy e ligue as falhas. Com tag mutável, nada é verificado. Com digest e proveniência, cada gate pode barrar.</p><div class="sim"><div class="toolbar"><div><span class="group-label">Modelo</span><div class="seg" data-k="modo"><button data-v="antes" aria-pressed="true">Tag mutável</button><button data-v="depois" aria-pressed="false">Digest + proveniência + SBOM</button></div></div></div><div class="actions"><button id="c-adult" class="btn">Artefato adulterado</button><button id="c-builder" class="btn">Build fora do builder confiável</button><button id="c-ref" class="btn">Ref de branch</button><button id="c-dep" class="btn">Dependência fora do lockfile</button><button id="c-rst" class="btn">Limpar falhas</button></div><div class="board"><div class="card"><h3>Gates</h3><div id="c-gates"></div></div><div class="card"><h3>Decisão</h3><pre class="out" id="c-dec"></pre></div></div></div>
+</section><section aria-labelledby="pb-h">
+  <span class="eyebrow">O problema</span>
+  <h2 id="pb-h">Antes: a tag decide o que roda</h2>
+<p>A tag aponta para o que estiver no registro no momento do pull. Quem reescreve a tag muda o que roda em produção, sem que o deploy perceba.</p><div class="codecol"><span class="file-tag">MutableTagBuild.java</span><pre><code>/** VULNERÁVEL: nada prova que o conteúdo é o que foi construído e revisado. */
+public byte[] pull(String tag) {
+    return registry.get(tag);
+}</code></pre></div><p class="hint">Saída real da demo:</p>
+<pre class="where">================================================================
+Cenário 1 — Antes: tag mutável. A imagem trocada passa sem aviso
+================================================================
+  deploy de app:1.2.0 → imagem trocada aceita sem checagem</pre>
+
+</section><section aria-labelledby="af-h">
+  <span class="eyebrow">Depois</span>
+  <h2 id="af-h">Depois: gates que barram antes do deploy</h2>
+<p>O gate confere o digest do artefato, o builder, o repositório e a ref. Depois, confere o SBOM contra o lockfile, em versão e em presença.</p><div class="split"><div class="codecol"><span class="file-tag">ArtifactVerifier.java</span><pre><code>/** Lista de violações do artefato. Lista vazia significa que o gate passa. */
+public static List&lt;String&gt; verifyArtifact(byte[] artifact, Provenance p, Policy policy) {
+    List&lt;String&gt; v = new ArrayList&lt;&gt;();
+    if (!sha256Hex(artifact).equals(p.subjectSha256())) {
+        v.add("digest do artefato não confere com o subject do atestado");
+    }
+    if (!policy.trustedBuilders().contains(p.builderId())) {
+        v.add("builder não confiável: " + p.builderId());
+    }
+    if (!policy.expectedRepo().equals(p.sourceRepo())) {
+        v.add("repositório de origem inesperado: " + p.sourceRepo());
+    }
+    if (!policy.allowedRefs().contains(p.sourceRef())) {
+        v.add("ref não permitida para release: " + p.sourceRef());
+    }
+    return v;
+}</code></pre></div><div class="codecol"><span class="file-tag">ArtifactVerifier.java</span><pre><code>/** Cada componente do SBOM precisa estar no lockfile, na versão travada. */
+public static List&lt;String&gt; checkDependencies(List&lt;Component&gt; sbom, Map&lt;String, String&gt; lockfile) {
+    List&lt;String&gt; v = new ArrayList&lt;&gt;();
+    for (Component c : sbom) {
+        String locked = lockfile.get(c.name());
+        if (locked == null) {
+            v.add("dependência fora do lockfile: " + c.name());
+        } else if (!locked.equals(c.version())) {
+            v.add("drift de versão em " + c.name() + ": " + c.version() + " (travado: " + locked + ")");
+        }
+    }
+    return v;
+}</code></pre></div></div><p class="hint">Saída real da demo:</p>
+<pre class="where">======================================
+Cenário 2 — SHA-256 de vetor conhecido
+======================================
+  sha256("abc") = ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad
+
+===========================================
+Cenário 3 — Artefato legítimo passa no gate
+===========================================
+  violações: 0
+
+=======================================================
+Cenário 4 — Artefato adulterado é bloqueado pelo digest
+=======================================================
+  bloqueado: digest do artefato não confere com o subject do atestado
+
+=================================================
+Cenário 5 — Build feito fora do builder confiável
+=================================================
+  bloqueado: builder não confiável: laptop-do-dev
+
+=============================================
+Cenário 6 — Proveniência de outro repositório
+=============================================
+  bloqueado: repositório de origem inesperado: github.com/atacante/app
+
+===========================================
+Cenário 7 — Branch de feature não é release
+===========================================
+  bloqueado: ref não permitida para release: refs/heads/feature-x
+
+=================================================================
+Cenário 8 — SBOM com dependência fora do lockfile (typosquatting)
+=================================================================
+  bloqueado: dependência fora do lockfile: left-pad-typo
+
+======================================================
+Cenário 9 — Drift: a versão no build difere da travada
+======================================================
+  bloqueado: drift de versão em json-lib: 2.0.0 (travado: 1.9.4)
+
+=========================================
+Concluído: todas as conferências passaram
+=========================================</pre>
+
+</section><section aria-labelledby="st-h">
+  <span class="eyebrow">Estrutura</span>
+  <h2 id="st-h">Da fonte ao deploy, com um gate em cada salto</h2>
+<figure><div class="diagram"><svg viewBox="0 0 680 120" role="img" aria-label="Cada salto gera um fato verificável; o gate só libera o que pode provar a origem."><defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs><rect x="0" y="30" width="158" height="60" rx="10" fill="var(--surface)" stroke="var(--accent)" stroke-width="1.5"/><text x="79.0" y="58" text-anchor="middle" font-size="12" fill="var(--fg)" font-family="var(--font-body)">Fonte</text><text x="79.0" y="76" text-anchor="middle" font-size="11" fill="var(--muted)" font-family="var(--font-body)">commit em tag</text><line x1="160" y1="60" x2="172" y2="60" stroke="var(--muted)" stroke-width="1.5" marker-end="url(#ar)"/><rect x="174" y="30" width="158" height="60" rx="10" fill="var(--surface)" stroke="var(--accent)" stroke-width="1.5"/><text x="253.0" y="58" text-anchor="middle" font-size="12" fill="var(--fg)" font-family="var(--font-body)">Build</text><text x="253.0" y="76" text-anchor="middle" font-size="11" fill="var(--muted)" font-family="var(--font-body)">builder confiável</text><line x1="334" y1="60" x2="346" y2="60" stroke="var(--muted)" stroke-width="1.5" marker-end="url(#ar)"/><rect x="348" y="30" width="158" height="60" rx="10" fill="var(--surface)" stroke="var(--accent)" stroke-width="1.5"/><text x="427.0" y="58" text-anchor="middle" font-size="12" fill="var(--fg)" font-family="var(--font-body)">Atestado</text><text x="427.0" y="76" text-anchor="middle" font-size="11" fill="var(--muted)" font-family="var(--font-body)">digest + proveniência</text><line x1="508" y1="60" x2="520" y2="60" stroke="var(--muted)" stroke-width="1.5" marker-end="url(#ar)"/><rect x="522" y="30" width="158" height="60" rx="10" fill="var(--surface)" stroke="var(--accent)" stroke-width="1.5"/><text x="601.0" y="58" text-anchor="middle" font-size="12" fill="var(--fg)" font-family="var(--font-body)">Gate</text><text x="601.0" y="76" text-anchor="middle" font-size="11" fill="var(--muted)" font-family="var(--font-body)">confere e libera</text></svg></div><figcaption class="hint">Cada salto gera um fato verificável; o gate só libera o que pode provar a origem.</figcaption></figure><p>Sem o atestado, o gate não tem o que comparar. Por isso o digest vem antes da confiança no nome.</p>
+</section><section aria-labelledby="nu-h">
+  <span class="eyebrow">Limites</span>
+  <h2 id="nu-h">Trade-offs e o que fica para produção</h2>
+<div class="notes"><div class="note ok"><h3>O que se ganha</h3><p><p>Artefato reproduzível, origem comprovada e deploy que recusa o que não bate com o atestado.</p></p></div><div class="note warn"><h3>Custo</h3><p><p>Pipeline com builders isolados, versões travadas e gestão de exceções. Lockfile desatualizado vira gate vermelho todo dia.</p></p></div><div class="note bad"><h3>Não verificado aqui</h3><p><p>A assinatura do atestado e a verificação de proveniência fim a fim. Esta demo confere o conteúdo do atestado, não a sua autenticidade.</p></p></div></div>
+</section><section aria-labelledby="nb-h">
+  <span class="eyebrow">Vizinhos</span>
+  <h2 id="nb-h">Perguntas parecidas, respostas diferentes</h2>
+<p>Este tema não tem vizinho direto nos outros cadernos. Ele se apoia em segredos (tópico 04) porque o pipeline também guarda credenciais de publicação.</p>
+</section><section aria-labelledby="ap-h">
+  <span class="eyebrow">Onde aparece</span>
+  <h2 id="ap-h">Casos reais</h2>
+<div class="cases"><div class="case"><span class="who">SolarWinds</span><h3>2020</h3><p>Código malicioso entrou no build e foi distribuído em atualizações assinadas. A assinatura estava correta; a origem não.</p></div><div class="case"><span class="who">xz Utils</span><h3>CVE-2024-3094</h3><p>Uma backdoor entrou pelo processo de manutenção do projeto e chegou a pacotes de distribuição antes da descoberta.</p></div><div class="case"><span class="who">SLSA</span><h3>Níveis de maturidade</h3><p>A versão 1.2 descreve proveniência e build isolado como requisitos para níveis mais altos.</p></div></div>
+</section><section aria-labelledby="iv-h">
+  <span class="eyebrow">Entrevista</span>
+  <h2 id="iv-h">Perguntas que costumam cair</h2>
+<ol class="qa"><li><b>Tag ou digest?</b> Digest. A tag é um ponteiro mutável; o digest é o conteúdo. Tag serve para ler; o deploy deve usar o digest.</li><li><b>Assinar o artefato basta?</b> Não. A assinatura prova quem assinou, não que o código é o revisado. Proveniência liga o artefato ao commit e ao builder.</li><li><b>Para que serve o SBOM?</b> Para saber o que está dentro e responder rápido quando uma dependência tiver vulnerabilidade.</li></ol>
+</section><section aria-labelledby="rn-h">
+  <span class="eyebrow">Rodando o exemplo</span>
+  <h2 id="rn-h">Como rodar e o que a demo confere</h2>
+<p>Pela raiz do repositório:</p>
+<pre class="where">./mvnw -q compile exec:java -Dexec.args=09
+java -jar target/seguranca-1.0-SNAPSHOT.jar supplychain</pre><p class="hint">Saída real da demo:</p>
+<pre class="where">================================================================
+Cenário 1 — Antes: tag mutável. A imagem trocada passa sem aviso
+================================================================
+  deploy de app:1.2.0 → imagem trocada aceita sem checagem
+
+======================================
+Cenário 2 — SHA-256 de vetor conhecido
+======================================
+  sha256("abc") = ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad
+
+===========================================
+Cenário 3 — Artefato legítimo passa no gate
+===========================================
+  violações: 0
+
+=======================================================
+Cenário 4 — Artefato adulterado é bloqueado pelo digest
+=======================================================
+  bloqueado: digest do artefato não confere com o subject do atestado
+
+=================================================
+Cenário 5 — Build feito fora do builder confiável
+=================================================
+  bloqueado: builder não confiável: laptop-do-dev
+
+=============================================
+Cenário 6 — Proveniência de outro repositório
+=============================================
+  bloqueado: repositório de origem inesperado: github.com/atacante/app
+
+===========================================
+Cenário 7 — Branch de feature não é release
+===========================================
+  bloqueado: ref não permitida para release: refs/heads/feature-x
+
+=================================================================
+Cenário 8 — SBOM com dependência fora do lockfile (typosquatting)
+=================================================================
+  bloqueado: dependência fora do lockfile: left-pad-typo
+
+======================================================
+Cenário 9 — Drift: a versão no build difere da travada
+======================================================
+  bloqueado: drift de versão em json-lib: 2.0.0 (travado: 1.9.4)
+
+=========================================
+Concluído: todas as conferências passaram
+=========================================</pre>
+</section>
+</main>
+<script>
+
+(() => {
+const $ = id => document.getElementById(id);
+let mode = 'antes', f = {adult: false, builder: false, ref: false, dep: false};
+const gates = [['digest do artefato', 'adult'], ['builder confiável', 'builder'], ['ref de release', 'ref'], ['SBOM contra lockfile', 'dep']];
+function render(){
+  const box = $('c-gates'); box.innerHTML = '';
+  gates.forEach(([label, key]) => {
+    const ok = mode === 'antes' ? true : !f[key];
+    const row = document.createElement('div'); row.className = 'gate ' + (ok ? 'ok' : 'bad');
+    row.innerHTML = '<span>' + label + '</span><b>' + (mode === 'antes' ? 'não verificado' : (ok ? 'passa' : 'BLOQUEIA')) + '</b>';
+    box.appendChild(row);
+  });
+  const blocked = mode === 'depois' && Object.values(f).some(Boolean);
+  let dec;
+  if (mode === 'antes') dec = Object.values(f).some(Boolean) ? 'deploy feito. A imagem trocada na tag passou sem aviso.' : 'deploy feito com a imagem que a tag apontar no momento do pull.';
+  else dec = blocked ? 'release BLOQUEADO antes do deploy. Motivo: ' + gates.filter(([, k]) => f[k]).map(([l]) => l).join(', ') + '.' : 'release liberado: digest, proveniência e SBOM conferidos.';
+  $('c-dec').textContent = dec;
+}
+const toggle = (id, key) => $(id).onclick = () => { f[key] = !f[key]; render(); };
+toggle('c-adult', 'adult'); toggle('c-builder', 'builder'); toggle('c-ref', 'ref'); toggle('c-dep', 'dep');
+$('c-rst').onclick = () => { f = {adult: false, builder: false, ref: false, dep: false}; render(); };
+document.querySelectorAll('.seg[data-k=modo] button').forEach(b => b.addEventListener('click', () => {
+  mode = b.dataset.v; document.querySelectorAll('.seg[data-k=modo] button').forEach(x => x.setAttribute('aria-pressed', x === b)); render(); }));
+render();
+})();
+
+</script>
+</html>

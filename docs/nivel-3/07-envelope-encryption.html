@@ -1,0 +1,250 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Segredos e chaves: envelope encryption</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;600&family=Space+Grotesk:wght@500;700&display=swap">
+<link rel="stylesheet" href="../assets/caderno.css">
+<style>
+/* Tokens de cor: mesmos valores do caderno de API, nas duas variantes de tema. */
+:root { --bg: #F2F5F8; --surface: #FFFFFF; --fg: #16202A; --muted: #556575; --line: #D3DCE5; --accent: #0F6E7A; --accent-soft: #DDF0F2; --ok: #1B8656; --ok-soft: #DDF1E6; --warn: #A86A00; --warn-soft: #F8EBCF; --bad: #C13838; --bad-soft: #F8E0E0; --code-bg: #E7EDF3; }
+:root[data-theme="dark"] {
+  --bg: #0F151B; --surface: #172029; --fg: #E3EAF1; --muted: #98A8B8; --line: #2B3946;
+  --accent: #5CC6D3; --accent-soft: #12303A; --ok: #3EC085; --ok-soft: #12301F;
+  --warn: #E8B04A; --warn-soft: #3A2C10; --bad: #F26B6B; --bad-soft: #3A1717; --code-bg: #121A22;
+  color-scheme: dark;
+}
+.btn { font: inherit; padding: 7px 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); color: var(--fg); cursor: pointer; }
+.btn:hover { border-color: var(--accent); }
+.btn.on { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.out { font-family: var(--font-mono); font-size: 0.8rem; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--code-bg); border-radius: 8px; padding: 10px 12px; margin: 0; }
+.ids { display: flex; flex-wrap: wrap; gap: 4px; font-family: var(--font-mono); font-size: 0.8rem; }
+.ids span { padding: 1px 7px; border-radius: 6px; background: var(--code-bg); }
+.ids span.bad { background: var(--bad-soft); color: var(--bad); }
+.ids span.ok { background: var(--ok-soft); color: var(--ok); }
+.gate { display: flex; justify-content: space-between; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 0.9rem; }
+.gate b { font-family: var(--font-mono); }
+.gate.ok b { color: var(--ok); } .gate.bad b { color: var(--bad); }
+.idx-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; }
+.idx-card { display: flex; flex-direction: column; gap: 6px; padding: 16px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; text-decoration: none; color: var(--fg); }
+.idx-card:hover { border-color: var(--accent); }
+.idx-card span:last-child { color: var(--muted); font-size: 0.9rem; }
+.qa li { margin-bottom: 10px; }
+.field { display: flex; flex-direction: column; gap: 4px; font-size: 0.85rem; color: var(--muted); }
+.field input { width: 260px; }
+</style>
+<main>
+<header style="display:flex;flex-direction:column;gap:14px">
+  <nav class="series" aria-label="Exemplos">
+    <a href="../index.html">índice</a>
+    <a href="../nivel-1/01-oauth-pkce.html">01 OAuth 2.1 com PKCE</a>
+    <a href="../nivel-1/02-oidc-tokens.html">02 OIDC e ciclo de vida de tokens</a>
+    <a href="../nivel-1/03-jwt-jwks.html">03 JWT assimétrico com JWKS</a>
+    <a href="../nivel-1/04-session-vs-jwt.html">04 Autenticação: sessão × JWT</a>
+    <a href="../nivel-2/05-mtls-zero-trust.html">05 mTLS e zero trust</a>
+    <a href="../nivel-2/06-authorization-zanzibar.html">06 Autorização: RBAC × ABAC × ReBAC (Zanzibar)</a>
+    <a href="07-envelope-encryption.html" aria-current="page">07 Segredos e chaves: envelope encryption</a>
+    <a href="08-stride-owasp-api.html">08 STRIDE e OWASP API Top 10</a>
+    <a href="09-supply-chain.html">09 Cadeia de suprimentos: SBOM e SLSA</a>
+  </nav>
+  <span class="eyebrow">07 · Nível 3 · Proteger</span>
+  <h1>Segredos e chaves: envelope encryption</h1>
+  <p class="lede">Girar uma chave não pode custar o volume inteiro. Com envelope encryption, a DEK de cada registro é pequena e a KEK é o único ponto a rotacionar.</p>
+</header>
+<section aria-labelledby="ex-h">
+  <span class="eyebrow">Explicação</span>
+  <h2 id="ex-h">DEK por registro, KEK que se gira</h2>
+<p>Segredos e chaves são o tema em que a pergunta certa é “o que acontece quando eu preciso girar esta chave?”. Com uma chave só para todos os dados, girar significa decifrar e cifrar de novo cada registro: o custo cresce com o volume e a janela de risco também. <b>Envelope encryption</b> separa as chaves em camadas. Cada registro é cifrado por uma <b>DEK</b> (data encryption key) própria, e a DEK é embrulhada por uma <b>KEK</b> (key encryption key) guardada num KMS ou HSM. Girar a KEK exige só re-embrulhar as DEKs, que são pequenas; o dado não é tocado.</p><p>Dois detalhes fazem diferença. O AAD (dado associado autenticado) amarra o registro ao lugar onde ele deve estar, então um registro copiado de outra linha não abre. E o AES-GCM detecta qualquer bit alterado, com a tag de autenticação.</p><p><b>Quando usar:</b> dados sensíveis em volume, com exigência de rotação e de controle de acesso à chave. <b>Quando não usar:</b> dados que nunca mudam de chave e cujo volume é pequeno; uma camada extra só adiciona operação. O trade-off é a dependência do KMS: se a KEK não estiver disponível, nenhum registro abre.</p>
+</section><section aria-labelledby="sim-h">
+  <span class="eyebrow">Simulador</span>
+  <h2 id="sim-h">Girar a chave em cada modelo</h2>
+<p class="hint">Defina o volume e gire a chave nos dois modos. Em chave única, todo registro é reprocessado. Em envelope, só as DEKs são re-embrulhadas. A remoção de KEK antiga sem rewrap mostra quantos registros ficariam inacessíveis.</p><div class="sim"><div class="toolbar"><div><span class="group-label">Modo</span><div class="seg" data-k="modo"><button data-v="unica" aria-pressed="true">Chave única</button><button data-v="envelope" aria-pressed="false">Envelope (DEK + KEK)</button></div></div><div class="field"><span>Registros: <b id="e-n-v">1000</b></span><input id="e-n" type="range" min="100" max="10000" step="100" value="1000"></div></div><div class="actions"><button id="e-rot" class="btn">Girar a chave</button><button id="e-rm" class="btn">Remover a chave antiga</button><button id="e-rst" class="btn">Reiniciar</button></div><div class="board"><div class="card"><h3>Estado</h3><pre class="out" id="e-state"></pre></div><div class="card"><h3>Custo e resultado</h3><pre class="out" id="e-log"></pre></div></div></div>
+</section><section aria-labelledby="pb-h">
+  <span class="eyebrow">O problema</span>
+  <h2 id="pb-h">Antes: uma chave para todos</h2>
+<p>A chave fica embutida em tudo. Girá-la é uma operação sobre o volume inteiro, feita com o sistema no ar e com o risco de um registro ficar na chave antiga.</p><div class="codecol"><span class="file-tag">SingleKeyStore.java</span><pre><code>/** Girar a chave significa decifrar e cifrar de novo cada linha. Quanto mais dado, mais caro. */
+public int rotate() {
+    int touched = 0;
+    for (int i = 0; i &lt; rows.size(); i++) {
+        String plain = decrypt(rows.get(i), key);
+        rows.set(i, encrypt(plain, key + 1));
+        touched++;
+    }
+    key++;
+    return touched;
+}</code></pre></div><p class="hint">Saída real da demo:</p>
+<pre class="where">=====================================================================
+Cenário 1 — Antes: uma chave para tudo. Girar a chave reprocessa tudo
+=====================================================================
+  registros no banco: 1000
+  registros reprocessados na rotação: 1000</pre>
+
+</section><section aria-labelledby="af-h">
+  <span class="eyebrow">Depois</span>
+  <h2 id="af-h">Depois: sela, abre e re-embrulha</h2>
+<p>Cada <code>seal</code> gera uma DEK nova. O <code>rewrap</code> troca só a camada externa, e o teste da demo confirma que o ciphertext não muda.</p><div class="split"><div class="codecol"><span class="file-tag">EnvelopeCipher.java</span><pre><code>public Sealed seal(byte[] plaintext, byte[] aad) throws GeneralSecurityException {
+    SecretKey dek = newAesKey();                       // DEK nova para cada registro
+    byte[] dataIv = newIv();
+    byte[] ciphertext = gcm(Cipher.ENCRYPT_MODE, dek, dataIv, aad, plaintext);
+    return new Sealed(currentVersion, wrap(dek, currentVersion), dataIv, ciphertext);
+}
+
+public byte[] open(Sealed s, byte[] aad) throws GeneralSecurityException {
+    SecretKey dek = unwrap(s.wrappedDek(), s.kekVersion());
+    return gcm(Cipher.DECRYPT_MODE, dek, s.dataIv(), aad, s.ciphertext());
+}</code></pre></div><div class="codecol"><span class="file-tag">EnvelopeCipher.java</span><pre><code>/** Re-embrulha só a DEK com a KEK atual. O dado não é re-cifrado. */
+public Sealed rewrap(Sealed s) throws GeneralSecurityException {
+    SecretKey dek = unwrap(s.wrappedDek(), s.kekVersion());
+    return new Sealed(currentVersion, wrap(dek, currentVersion), s.dataIv(), s.ciphertext());
+}</code></pre></div></div><p class="hint">Saída real da demo:</p>
+<pre class="where">=========================================================
+Cenário 2 — Envelope: cifrar e abrir com DEK por registro
+=========================================================
+  KEK usada: versão 1
+  DEK embrulhada: 60 bytes (IV + tag + chave)
+  abrir com o AAD correto → texto original recuperado
+
+=====================================================
+Cenário 3 — Um bit alterado no ciphertext é detectado
+=====================================================
+  ciphertext adulterado → AEADBadTagException
+
+=================================================================
+Cenário 4 — AAD amarra o registro ao lugar onde ele deveria estar
+=================================================================
+  registro copiado para outra linha → AEADBadTagException
+
+==============================================================
+Cenário 5 — Rotação de KEK: registros novos usam a versão nova
+==============================================================
+  versão atual após rotação: 2; registro novo usa: 2
+
+===================================================
+Cenário 6 — Rewrap: migra a chave sem tocar no dado
+===================================================
+  KEK do registro: 1 → 2
+  ciphertext idêntico?  true
+  IV do dado idêntico?   true
+
+================================================================
+Cenário 7 — Remover KEK em uso: o registro antigo deixa de abrir
+================================================================
+  KEK 1 removida sem rewrap → IllegalStateException
+  remover a KEK atual → IllegalStateException
+
+=========================================
+Concluído: todas as conferências passaram
+=========================================</pre>
+
+</section><section aria-labelledby="st-h">
+  <span class="eyebrow">Estrutura</span>
+  <h2 id="st-h">Duas camadas de chave, um dado</h2>
+<figure><div class="diagram"><svg viewBox="0 0 680 120" role="img" aria-label="Girar a KEK re-embrulha as DEKs; o dado fica como está."><defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs><rect x="0" y="30" width="158" height="60" rx="10" fill="var(--surface)" stroke="var(--accent)" stroke-width="1.5"/><text x="79.0" y="58" text-anchor="middle" font-size="12" fill="var(--fg)" font-family="var(--font-body)">Dado</text><text x="79.0" y="76" text-anchor="middle" font-size="11" fill="var(--muted)" font-family="var(--font-body)">ciphertext + IV + tag</text><line x1="160" y1="60" x2="172" y2="60" stroke="var(--muted)" stroke-width="1.5" marker-end="url(#ar)"/><rect x="174" y="30" width="158" height="60" rx="10" fill="var(--surface)" stroke="var(--accent)" stroke-width="1.5"/><text x="253.0" y="58" text-anchor="middle" font-size="12" fill="var(--fg)" font-family="var(--font-body)">DEK</text><text x="253.0" y="76" text-anchor="middle" font-size="11" fill="var(--muted)" font-family="var(--font-body)">uma por registro</text><line x1="334" y1="60" x2="346" y2="60" stroke="var(--muted)" stroke-width="1.5" marker-end="url(#ar)"/><rect x="348" y="30" width="158" height="60" rx="10" fill="var(--surface)" stroke="var(--accent)" stroke-width="1.5"/><text x="427.0" y="58" text-anchor="middle" font-size="12" fill="var(--fg)" font-family="var(--font-body)">KEK</text><text x="427.0" y="76" text-anchor="middle" font-size="11" fill="var(--muted)" font-family="var(--font-body)">versionada, no KMS</text><line x1="508" y1="60" x2="520" y2="60" stroke="var(--muted)" stroke-width="1.5" marker-end="url(#ar)"/><rect x="522" y="30" width="158" height="60" rx="10" fill="var(--surface)" stroke="var(--accent)" stroke-width="1.5"/><text x="601.0" y="58" text-anchor="middle" font-size="12" fill="var(--fg)" font-family="var(--font-body)">Rewrap</text><text x="601.0" y="76" text-anchor="middle" font-size="11" fill="var(--muted)" font-family="var(--font-body)">troca só a DEK</text></svg></div><figcaption class="hint">Girar a KEK re-embrulha as DEKs; o dado fica como está.</figcaption></figure><p>Em produção a KEK não sai do KMS. Aqui ela fica em memória, para a demo rodar sem dependências. Esse é um limite declarado.</p>
+</section><section aria-labelledby="nu-h">
+  <span class="eyebrow">Limites</span>
+  <h2 id="nu-h">Trade-offs e o que esta demo não é</h2>
+<div class="notes"><div class="note ok"><h3>O que se ganha</h3><p><p>Rotação barata, controle de acesso centralizado na KEK e dano limitado por chave.</p></p></div><div class="note warn"><h3>Dependência do KMS</h3><p><p>Abrir um registro exige a KEK. Indisponibilidade do KMS vira indisponibilidade dos dados, então é preciso cache de DEK com cuidado.</p></p></div><div class="note bad"><h3>Não é para produção</h3><p><p>KEKs em memória, sem HSM, sem auditoria e sem política de acesso. O objetivo é mostrar a mecânica.</p></p></div></div>
+</section><section aria-labelledby="nb-h">
+  <span class="eyebrow">Vizinhos</span>
+  <h2 id="nb-h">Perguntas parecidas, respostas diferentes</h2>
+<div class="table-wrap"><table class="t"><thead><tr><th>Vizinho</th><th>Como se relaciona</th></tr></thead><tbody><tr><td><a href="https://flaviolovatti.github.io/system-design-learning/storage/66-backup-disaster-recovery.html">Backup e recuperação de desastres (system-design-learning, 66)</a></td><td>Backup também precisa de chave: cópia cifrada sem chave recuperável não serve na recuperação.</td></tr><tr><td><a href="https://flaviolovatti.github.io/design-pattern-learning/creational/07-abstract-factory.html">Abstract Factory (design-pattern-learning, 07)</a></td><td>Um fornecedor de chaves por ambiente, com a mesma interface, em vez de condicionais espalhados.</td></tr></tbody></table></div>
+</section><section aria-labelledby="ap-h">
+  <span class="eyebrow">Onde aparece</span>
+  <h2 id="ap-h">Casos reais</h2>
+<div class="cases"><div class="case"><span class="who">AWS</span><h3>KMS e GenerateDataKey</h3><p>O serviço devolve uma DEK em texto claro e embrulhada pela KEK; o cliente cifra localmente e descarta a DEK em claro.</p></div><div class="case"><span class="who">Google Cloud</span><h3>Cloud KMS</h3><p>Documenta envelope encryption e rotação de chaves como práticas padrão para dados em repouso.</p></div><div class="case"><span class="who">Vazamentos de chave</span><h3>Rotação em produção</h3><p>Incidentes em que a chave única estava no código ou no banco mostram por que a rotação precisa ser barata.</p></div></div>
+</section><section aria-labelledby="iv-h">
+  <span class="eyebrow">Entrevista</span>
+  <h2 id="iv-h">Perguntas que costumam cair</h2>
+<ol class="qa"><li><b>Por que o AAD?</b> Sem ele, um registro copiado de outra linha abre normalmente. Com ele, a tag falha.</li><li><b>Por que AES-GCM e não AES-CBC?</b> GCM é autenticado: detecta alteração. CBC sozinho não detecta, e padding oracles são a consequência clássica.</li><li><b>O que acontece se a KEK for comprometida?</b> Todas as DEKs embrulhadas por ela ficam expostas. Por isso KEKs são versionadas, rotacionadas e guardadas no KMS.</li></ol>
+</section><section aria-labelledby="rn-h">
+  <span class="eyebrow">Rodando o exemplo</span>
+  <h2 id="rn-h">Como rodar e o que a demo confere</h2>
+<p>Pela raiz do repositório:</p>
+<pre class="where">./mvnw -q compile exec:java -Dexec.args=07
+java -jar target/seguranca-1.0-SNAPSHOT.jar envelope</pre><p class="hint">Saída real da demo:</p>
+<pre class="where">=====================================================================
+Cenário 1 — Antes: uma chave para tudo. Girar a chave reprocessa tudo
+=====================================================================
+  registros no banco: 1000
+  registros reprocessados na rotação: 1000
+
+=========================================================
+Cenário 2 — Envelope: cifrar e abrir com DEK por registro
+=========================================================
+  KEK usada: versão 1
+  DEK embrulhada: 60 bytes (IV + tag + chave)
+  abrir com o AAD correto → texto original recuperado
+
+=====================================================
+Cenário 3 — Um bit alterado no ciphertext é detectado
+=====================================================
+  ciphertext adulterado → AEADBadTagException
+
+=================================================================
+Cenário 4 — AAD amarra o registro ao lugar onde ele deveria estar
+=================================================================
+  registro copiado para outra linha → AEADBadTagException
+
+==============================================================
+Cenário 5 — Rotação de KEK: registros novos usam a versão nova
+==============================================================
+  versão atual após rotação: 2; registro novo usa: 2
+
+===================================================
+Cenário 6 — Rewrap: migra a chave sem tocar no dado
+===================================================
+  KEK do registro: 1 → 2
+  ciphertext idêntico?  true
+  IV do dado idêntico?   true
+
+================================================================
+Cenário 7 — Remover KEK em uso: o registro antigo deixa de abrir
+================================================================
+  KEK 1 removida sem rewrap → IllegalStateException
+  remover a KEK atual → IllegalStateException
+
+=========================================
+Concluído: todas as conferências passaram
+=========================================</pre>
+</section>
+</main>
+<script>
+
+(() => {
+const $ = id => document.getElementById(id);
+let mode = 'unica', N = 1000, st, log = [];
+function reset(){ st = {kek: 1, currentKek: 1, recs: Array(N).fill(1), removed: new Set(), reenc: 0, rewrap: 0, dataTouched: 0}; log = []; render(); }
+function render(){
+  const old = st.recs.filter(v => v !== st.currentKek).length;
+  $('e-state').textContent = 'registros: ' + N + '\nKEK atual: v' + st.currentKek + '\nregistros na KEK antiga: ' + old +
+    '\nKEKs removidas: ' + ([...st.removed].map(v => 'v' + v).join(', ') || 'nenhuma');
+  $('e-log').textContent = log.join('\n') || '—';
+}
+$('e-n').oninput = () => { N = +$('e-n').value; $('e-n-v').textContent = N; reset(); };
+$('e-rot').onclick = () => {
+  st.currentKek++;
+  if (mode === 'unica') { st.reenc += N; st.dataTouched += N; st.recs = Array(N).fill(st.currentKek);
+    log.push('rotação: ' + N + ' registros decifrados e cifrados de novo (' + N + ' operações sobre o dado)'); }
+  else { st.rewrap += N; log.push('rotação: ' + N + ' DEKs re-embrulhadas pela KEK v' + st.currentKek + '; dado tocado: 0 bytes'); st.recs = st.recs.map(() => st.currentKek); }
+  render();
+};
+$('e-rm').onclick = () => {
+  const oldK = st.currentKek - 1;
+  if (oldK < 1) { log.push('não há KEK antiga para remover'); return render(); }
+  const stuck = st.recs.filter(v => v === oldK).length;
+  st.removed.add(oldK);
+  if (stuck === 0) log.push('KEK v' + oldK + ' removida: nenhum registro depende dela');
+  else log.push('KEK v' + oldK + ' removida sem rewrap: ' + stuck + ' registros viram ilegíveis (IllegalStateException)');
+  render();
+};
+$('e-rst').onclick = reset;
+document.querySelectorAll('.seg[data-k=modo] button').forEach(b => b.addEventListener('click', () => {
+  mode = b.dataset.v; document.querySelectorAll('.seg[data-k=modo] button').forEach(x => x.setAttribute('aria-pressed', x === b)); reset(); }));
+reset();
+})();
+
+</script>
+</html>

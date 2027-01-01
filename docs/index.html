@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Caderno de Segurança</title>
+<meta name="description" content="Segurança de aplicações em Java puro, em três níveis: a identidade do usuário, identidade e permissão entre serviços e proteger o sistema. Cada exemplo tem demo executável e página com simulador.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;600&family=Space+Grotesk:wght@500;700&display=swap">
+<link rel="stylesheet" href="assets/caderno.css">
+<style>
+.idx-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; }
+.idx-item { display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.idx-item:hover { border-color: var(--accent); }
+.idx-item.is-done { border-color: var(--ok); }
+.idx-card { display: flex; flex-direction: column; gap: 6px; padding: 16px 16px 10px; text-decoration: none; color: var(--fg); flex: 1; }
+.idx-card span:last-child { color: var(--muted); font-size: 0.9rem; }
+.done { display: flex; align-items: center; gap: 8px; padding: 8px 16px 12px; font-size: 0.85rem; color: var(--muted); cursor: pointer; }
+.done input { accent-color: var(--ok); width: 16px; height: 16px; margin: 0; }
+.is-done .done { color: var(--ok); }
+.level-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.level-count { font: 600 0.8rem var(--font-mono); color: var(--muted); }
+.level.is-done .level-count { color: var(--ok); }
+.goal { background: var(--accent-soft); border-radius: 10px; padding: 12px 16px; display: flex; flex-direction: column; gap: 6px; max-width: 68ch; }
+.progress { display: flex; flex-direction: column; gap: 8px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
+.progress .bar { height: 10px; }
+.progress .bar > i { background: var(--ok); transition: width .3s; }
+.steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.steps a { font: 500 0.75rem var(--font-mono); color: var(--muted); text-decoration: none; border-top: 3px solid var(--line); padding-top: 6px; }
+.steps a.is-done { color: var(--ok); border-top-color: var(--ok); }
+.ctx { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; }
+.ctx > div { border: 1px solid var(--line); border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 8px; }
+</style>
+<body>
+<main>
+<header style="display:flex;flex-direction:column;gap:14px">
+  <span class="eyebrow">seguranca · 9 exemplos em 3 níveis</span>
+  <h1>Caderno de Segurança</h1>
+  <p class="lede">Como uma aplicação sabe quem está chamando, decide o que a pessoa ou o serviço pode fazer e protege os dados e o próprio artefato: o login que não vaza pelo redirect, tokens que giram, a chave pública que confere a assinatura, sessão ou JWT, mTLS entre workloads, autorização por relação, envelope encryption, modelagem de ameaças e a cadeia de suprimentos. São três níveis em ordem, e cada exemplo tem uma demo executável e uma página com simulador, diagramas, limites e perguntas de entrevista.</p>
+  <p>Este caderno faz parte da <a href="https://flaviolovatti.github.io/">Trilha dos cadernos</a>, que diz por onde começar e onde um continua o outro.</p>
+</header>
+
+<section aria-labelledby="prog-h">
+  <span class="eyebrow">Seu progresso</span>
+  <h2 id="prog-h">Estude na ordem dos níveis</h2>
+  <p class="hint">Cada nível usa o que o anterior construiu. Marque "estudado" em cada exemplo: a marcação fica só neste navegador.</p>
+  <div class="progress">
+    <div class="level-head"><b id="prog-text">0 de 9 exemplos estudados</b><button type="button" id="reset" class="hint">limpar</button></div>
+    <div class="bar" role="progressbar" aria-labelledby="prog-text" aria-valuemin="0" aria-valuemax="9" aria-valuenow="0"><i style="width:0%"></i></div>
+    <div class="steps"><a href="#lv1-h">1 · Identidade</a><a href="#lv2-h">2 · Entre serviços</a><a href="#lv3-h">3 · Proteger</a></div>
+  </div>
+</section>
+
+<section aria-labelledby="ctx-h">
+  <span class="eyebrow">Antes e depois</span>
+  <h2 id="ctx-h">De onde este caderno parte e para onde ele leva</h2>
+  <div class="ctx">
+    <div><b>Antes de começar</b><ul class="plain"><li><a href="https://flaviolovatti.github.io/apis/nivel-3/08-api-gateway.html">API gateway e BFF (apis, 08)</a>: a borda onde a autenticação costuma ser conferida primeiro.</li></ul></div>
+    <div><b>Depois deste caderno</b><ul class="plain"><li><a href="https://flaviolovatti.github.io/engenharia-de-ia/nivel-2/07-guardrails.html">Guardrails: injeção de prompt, etiquetas de fluxo e trifecta (engenharia-de-ia, 07)</a>: a mesma pergunta de permissão quando quem age é um agente com ferramentas.</li><li><a href="https://flaviolovatti.github.io/pagamentos-e-bancos/nivel-2/06-consent.html">Gestão de consentimento (Open Finance) (pagamentos-e-bancos, 06)</a>: identidade e permissão no Open Finance.</li></ul></div>
+  </div>
+</section>
+
+<section class="level" data-level="1" aria-labelledby="lv1-h">
+  <div class="level-head">
+    <span class="eyebrow">Nível 1 · 4 exemplos</span>
+    <span class="level-count" aria-live="polite"></span>
+  </div>
+  <h2 id="lv1-h">A identidade do usuário</h2>
+  <p>Do login ao token que cada requisição carrega: provar posse do code, girar o refresh token, conferir a assinatura com a chave publicada e escolher entre sessão e JWT.</p>
+  <div class="goal"><b>Ao terminar este nível, você sabe:</b><ul class="plain"><li>explicar por que o code interceptado não vale sem o verifier do PKCE;</li><li>girar o refresh token e detectar o reuso;</li><li>conferir JWT com JWKS sem cair em alg none, kid trocado ou chave velha;</li><li>escolher entre sessão e JWT pelo que cada um permite revogar.</li></ul></div>
+  <div class="idx-grid">
+<div class="idx-item" data-n="01"><a class="idx-card" href="nivel-1/01-oauth-pkce.html"><span class="eyebrow">01</span><strong>OAuth 2.1 com PKCE</strong><span>O code de autorização vaza pela URL de redirect e outro app o troca por token. Com PKCE, a troca exige o verifier que nunca saiu do dispositivo, e o code interceptado deixa de valer.</span></a><label class="done"><input type="checkbox" data-n="01"> estudado</label></div>
+<div class="idx-item" data-n="02"><a class="idx-card" href="nivel-1/02-oidc-tokens.html"><span class="eyebrow">02</span><strong>OIDC e ciclo de vida de tokens</strong><span>O ID token diz quem entrou; o refresh token é o que mais dói perder. Refresh que gira a cada uso, reuso que revoga a família inteira e as claims do ID token conferidas uma a uma.</span></a><label class="done"><input type="checkbox" data-n="02"> estudado</label></div>
+<div class="idx-item" data-n="03"><a class="idx-card" href="nivel-1/03-jwt-jwks.html"><span class="eyebrow">03</span><strong>JWT assimétrico com JWKS</strong><span>Quem confere o token não deve poder emiti-lo: o emissor assina com ES256, a API confere com a chave pública do JWKS. O verificador fixa o algoritmo contra alg=none e a confusão HS256, o cache busca o kid novo sem virar amplificador, e a rotação publica antes e aposenta depois.</span></a><label class="done"><input type="checkbox" data-n="03"> estudado</label></div>
+<div class="idx-item" data-n="04"><a class="idx-card" href="nivel-1/04-session-vs-jwt.html"><span class="eyebrow">04</span><strong>Autenticação: sessão × JWT</strong><span>Store de sessão consultado a cada requisição × token assinado validado localmente: queda do store, revogação limitada pelo TTL, refresh token e lista de revogação, rotação de chave com sobreposição e tolerância de relógio.</span></a><label class="done"><input type="checkbox" data-n="04"> estudado</label></div>
+  </div>
+</section>
+
+<section class="level" data-level="2" aria-labelledby="lv2-h">
+  <div class="level-head">
+    <span class="eyebrow">Nível 2 · 2 exemplos</span>
+    <span class="level-count" aria-live="polite"></span>
+  </div>
+  <h2 id="lv2-h">Identidade e permissão entre serviços</h2>
+  <p>Dentro da rede ninguém é confiável por estar lá: cada conexão prova o workload, e cada operação pergunta se aquele sujeito pode mexer naquele objeto.</p>
+  <div class="goal"><b>Ao terminar este nível, você sabe:</b><ul class="plain"><li>dar identidade a cada workload com mTLS e SPIFFE;</li><li>conferir a permissão em cada operação, e não só na borda;</li><li>comparar RBAC, ABAC e ReBAC;</li><li>modelar permissões por relação no estilo Zanzibar e entender o token de consistência.</li></ul></div>
+  <div class="idx-grid">
+<div class="idx-item" data-n="05"><a class="idx-card" href="nivel-2/05-mtls-zero-trust.html"><span class="eyebrow">05</span><strong>mTLS e zero trust</strong><span>Dentro da rede, um pod comprometido parece confiável. Com mTLS, cada conexão prova a identidade do workload por SPIFFE ID, e cada operação ainda confere a permissão depois do handshake. O handshake TLS 1.3 roda de verdade, com certificados emitidos na hora.</span></a><label class="done"><input type="checkbox" data-n="05"> estudado</label></div>
+<div class="idx-item" data-n="06"><a class="idx-card" href="nivel-2/06-authorization-zanzibar.html"><span class="eyebrow">06</span><strong>Autorização: RBAC × ABAC × ReBAC (Zanzibar)</strong><span>Papéis, atributos e relações: Check e Expand no estilo Zanzibar com o caminho de cada resposta, papéis que vazam × que explodem, listar o que posso ver, o new enemy e os zookies, e fail closed.</span></a><label class="done"><input type="checkbox" data-n="06"> estudado</label></div>
+  </div>
+</section>
+
+<section class="level" data-level="3" aria-labelledby="lv3-h">
+  <div class="level-head">
+    <span class="eyebrow">Nível 3 · 3 exemplos</span>
+    <span class="level-count" aria-live="polite"></span>
+  </div>
+  <h2 id="lv3-h">Proteger o sistema</h2>
+  <p>Os dados em repouso, as falhas que a autenticação não pega e o artefato que vai para produção.</p>
+  <div class="goal"><b>Ao terminar este nível, você sabe:</b><ul class="plain"><li>cifrar com envelope encryption e girar a KEK sem recifrar o volume;</li><li>encontrar ameaças com STRIDE e reconhecer BOLA e os outros itens do OWASP API Top 10;</li><li>provar de onde veio o artefato com digest, proveniência e SBOM;</li><li>barrar no deploy o artefato que não prova a origem.</li></ul></div>
+  <div class="idx-grid">
+<div class="idx-item" data-n="07"><a class="idx-card" href="nivel-3/07-envelope-encryption.html"><span class="eyebrow">07</span><strong>Segredos e chaves: envelope encryption</strong><span>Girar uma chave não pode custar o volume inteiro: uma DEK por registro cifra o dado, e só a KEK que embrulha as DEKs gira, sem reprocessar nada.</span></a><label class="done"><input type="checkbox" data-n="07"> estudado</label></div>
+<div class="idx-item" data-n="08"><a class="idx-card" href="nivel-3/08-stride-owasp-api.html"><span class="eyebrow">08</span><strong>STRIDE e OWASP API Top 10</strong><span>O usuário está autenticado, mas o pedido é dele? STRIDE encontra a ameaça, o OWASP API Top 10 dá o nome (BOLA), e a enumeração de IDs mostra o vazamento e a correção. Depois vêm mass assignment (API3), função (API5) e SSRF (API7), com o mapa dos dez riscos.</span></a><label class="done"><input type="checkbox" data-n="08"> estudado</label></div>
+<div class="idx-item" data-n="09"><a class="idx-card" href="nivel-3/09-supply-chain.html"><span class="eyebrow">09</span><strong>Cadeia de suprimentos: SBOM e SLSA</strong><span>O artefato precisa provar de onde veio e do que é feito: digest, proveniência e SBOM conferido contra o lockfile. O gate barra antes do deploy o que falha em qualquer uma das três provas.</span></a><label class="done"><input type="checkbox" data-n="09"> estudado</label></div>
+  </div>
+</section>
+</main>
+<script>
+(() => {
+  const KEY = 'seguranca:estudados';
+  const load = () => { try { return new Set(JSON.parse(localStorage.getItem(KEY) || '[]')); } catch (e) { return new Set(); } };
+  const save = s => { try { localStorage.setItem(KEY, JSON.stringify([...s])); } catch (e) {} };
+  let done = load();
+  const total = 9;
+  function render() {
+    document.querySelectorAll('.idx-item').forEach(el => {
+      const on = done.has(el.dataset.n);
+      el.classList.toggle('is-done', on);
+      el.querySelector('input').checked = on;
+    });
+    document.querySelectorAll('.level').forEach(lv => {
+      const items = [...lv.querySelectorAll('.idx-item')];
+      const k = items.filter(el => done.has(el.dataset.n)).length;
+      const complete = k === items.length;
+      lv.classList.toggle('is-done', complete);
+      lv.querySelector('.level-count').textContent = complete ? 'nível concluído' : k + ' de ' + items.length;
+      const step = document.querySelector('.steps a[href="#lv' + lv.dataset.level + '-h"]');
+      if (step) step.classList.toggle('is-done', complete);
+    });
+    const n = [...done].filter(x => document.querySelector('.idx-item[data-n="' + x + '"]')).length;
+    document.getElementById('prog-text').textContent = n + ' de ' + total + ' exemplos estudados';
+    const bar = document.querySelector('.progress .bar');
+    bar.setAttribute('aria-valuenow', n);
+    bar.firstElementChild.style.width = (100 * n / total) + '%';
+  }
+  document.addEventListener('change', ev => {
+    const n = ev.target.dataset && ev.target.dataset.n;
+    if (!n) return;
+    ev.target.checked ? done.add(n) : done.delete(n);
+    save(done); render();
+  });
+  document.getElementById('reset').addEventListener('click', () => { done = new Set(); save(done); render(); });
+  render();
+})();
+</script>
+</body>
+</html>
