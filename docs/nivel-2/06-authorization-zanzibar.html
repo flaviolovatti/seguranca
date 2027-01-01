@@ -496,7 +496,7 @@ svg .g-txt.hot { font-weight: 600; }
   </div>
   <p class="hint">Queda: 2.000 req/s por 60 s, chaves pessoa × documento com popularidade Zipf entre 50.000, 5% delas "não" (8.047 das 120.000 requisições), cache local de decisões aquecido no minuto anterior e sem renovação durante a queda.</p>
   <div class="notes">
-    <div class="note"><h3>Uma pergunta por item herda a cauda</h3><p>Em paralelo, o p99 de 19,19 ms vem da chamada mais lenta das 20 (<a href="https://flaviolovatti.github.io/system-design-learning/traffic/53-tail-latency.html">Latência de cauda em escala (system-design-learning, 53)</a>). A BatchCheck faz uma ida e volta só: p99 de 6,05 ms.</p></div>
+    <div class="note"><h3>Uma pergunta por item herda a cauda</h3><p>Em paralelo, o p99 de 19,19 ms vem da chamada mais lenta das 20 (<a href="https://flaviolovatti.github.io/concorrencia-e-desempenho/nivel-3/07-tail-latency.html">Latência de cauda em escala (concorrencia-e-desempenho, 07)</a>). A BatchCheck faz uma ida e volta só: p99 de 6,05 ms.</p></div>
     <div class="note"><h3>Local é rápido e atrasado</h3><p>Uma biblioteca ou sidecar com as tuplas replicadas responde em 0,40 ms por tela, mas a réplica pode estar segundos atrás: serve para checagens grossas; o conteúdo sensível ainda usa o zookie.</p></div>
     <div class="note"><h3>Feche na falha</h3><p>Fail open transforma a queda em 8.047 acessos indevidos. Fail closed derruba o produto, então o serviço de autorização precisa de mais disponibilidade que os serviços que dependem dele. O cache local reduz quem fica sem resposta (74.349) sem abrir nada.</p></div>
   </div>
@@ -516,7 +516,7 @@ svg .g-txt.hot { font-weight: 600; }
       </tbody>
     </table>
   </div>
-  <p class="hint">Os produtos atuais misturam: o SpiceDB tem <em>caveats</em> (condições avaliadas com o contexto da requisição), o OpenFGA tem condições, e o Cedar avalia relações e atributos na mesma linguagem. Isolamento de dados entre clientes é assunto de <a href="https://flaviolovatti.github.io/system-design-learning/resilience/63-multi-tenancy.html">Multi-tenancy e isolamento (system-design-learning, 63)</a>.</p>
+  <p class="hint">Os produtos atuais misturam: o SpiceDB tem <em>caveats</em> (condições avaliadas com o contexto da requisição), o OpenFGA tem condições, e o Cedar avalia relações e atributos na mesma linguagem. Isolamento de dados entre clientes é assunto de <a href="https://flaviolovatti.github.io/resiliencia/nivel-3/10-multi-tenancy.html">Multi-tenancy e isolamento (resiliencia, 10)</a>.</p>
   <p>O que acontece quando a pergunta por objeto nem é feita (o BOLA, primeiro item do OWASP API Top 10) e como modelar ameaças com STRIDE estão no <a href="../nivel-3/08-stride-owasp-api.html">STRIDE e OWASP API Top 10 (08)</a>.</p>
 </section>
 
@@ -620,7 +620,7 @@ folder.put(<span class="c">"viewer"</span>, union(THIS, <span class="k">new</spa
   <span class="eyebrow">Operação</span>
   <h2 id="prod-h">Em produção</h2>
   <div class="notes">
-    <div class="note"><h3>Autorização é serviço crítico</h3><p>Se ele cai e você fecha, o produto cai junto (cenário 8). Réplicas em várias zonas, cache por snapshot e BatchCheck; o SLO dele precisa ser mais alto que o dos serviços que dependem dele (<a href="https://flaviolovatti.github.io/system-design-learning/observability/95-slo-error-budgets.html">SLOs, error budgets e alertas (system-design-learning, 95)</a>).</p></div>
+    <div class="note"><h3>Autorização é serviço crítico</h3><p>Se ele cai e você fecha, o produto cai junto (cenário 8). Réplicas em várias zonas, cache por snapshot e BatchCheck; o SLO dele precisa ser mais alto que o dos serviços que dependem dele (<a href="https://flaviolovatti.github.io/observabilidade-e-incidentes/nivel-1/04-slo-error-budgets.html">SLOs, error budgets e alertas (observabilidade-e-incidentes, 04)</a>).</p></div>
     <div class="note"><h3>Guarde o zookie com o conteúdo</h3><p>Cada escrita de conteúdo sensível guarda o token de consistência; cada Check daquele conteúdo manda o token. O resto pode usar o modo de menor latência.</p></div>
     <div class="note"><h3>Logue a decisão, não só o resultado</h3><p>Quem perguntou, o objeto, a relação, o snapshot e o caminho que deu sim. Sem o caminho, ninguém explica por que o bruno via o roadmap (cenário 1).</p></div>
     <div class="note"><h3>Menor privilégio como rotina</h3><p>Revisões periódicas de quem tem acesso (Expand e o índice reverso respondem), expiração de compartilhamentos temporários e alertas para tuplas que dão acesso a "todos".</p></div>
@@ -673,7 +673,7 @@ folder.put(<span class="c">"viewer"</span>, union(THIS, <span class="k">new</spa
     <p class="fu"><b>Follow-up:</b> "E o zookie?" Uma entrada de cache só serve se o snapshot dela for no mínimo o pedido.</p>
     <p class="pit"><b>Erro comum:</b> cache por TTL em cima de decisões, sem ligar para o snapshot.</p></details>
   <details><summary>Onde a autorização deve ser avaliada: gateway, serviço ou biblioteca?</summary>
-    <p>O gateway barra o grosso (sem token, rota proibida, <a href="https://flaviolovatti.github.io/system-design-learning/traffic/93-api-gateway.html">API gateway e BFF (system-design-learning, 93)</a>). A decisão sobre o objeto fica no serviço, que pergunta ao PDP. Biblioteca ou sidecar local responde em 0,40 ms por tela, mas com dados atrasados; o serviço central dá consistência e auditoria, e o BatchCheck tira o custo de uma chamada por item (p99 de 19,19 para 6,05 ms no cenário 8).</p>
+    <p>O gateway barra o grosso (sem token, rota proibida, <a href="https://flaviolovatti.github.io/apis/nivel-3/08-api-gateway.html">API gateway e BFF (apis, 08)</a>). A decisão sobre o objeto fica no serviço, que pergunta ao PDP. Biblioteca ou sidecar local responde em 0,40 ms por tela, mas com dados atrasados; o serviço central dá consistência e auditoria, e o BatchCheck tira o custo de uma chamada por item (p99 de 19,19 para 6,05 ms no cenário 8).</p>
     <p class="fu"><b>Follow-up:</b> "E se o serviço de autorização cair?" Feche: fail open liberou 8.047 acessos indevidos em 60 s.</p>
     <p class="pit"><b>Erro comum:</b> confiar que o gateway já autorizou e o serviço não checar nada.</p></details>
 

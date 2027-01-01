@@ -339,7 +339,7 @@ Claims c = claims(token);
     </div>
     <div class="notes" style="grid-template-columns:minmax(0,1fr)">
       <div class="note"><h3>Dependência crítica</h3><p>Com sessão, o store está no caminho de toda requisição autenticada. Se ele cai, ninguém está logado: os 30 s viram 30 mil requisições recusadas.</p></div>
-      <div class="note"><h3>O JWT só precisa do store para renovar</h3><p>Na queda, falham só os usuários cujo token venceu naqueles 30 s, cerca de 10% deles. Por isso o store de sessões costuma ser replicado (<a href="https://flaviolovatti.github.io/system-design-learning/partitioning/27-leader-follower-replication.html">Replicação líder-seguidor (system-design-learning, 27)</a>) e o serviço de login é tratado como peça de alta disponibilidade.</p></div>
+      <div class="note"><h3>O JWT só precisa do store para renovar</h3><p>Na queda, falham só os usuários cujo token venceu naqueles 30 s, cerca de 10% deles. Por isso o store de sessões costuma ser replicado (<a href="https://flaviolovatti.github.io/replicacao-e-particionamento/nivel-2/04-leader-follower-replication.html">Replicação líder-seguidor (replicacao-e-particionamento, 04)</a>) e o serviço de login é tratado como peça de alta disponibilidade.</p></div>
     </div>
   </div>
 </section>
@@ -455,7 +455,7 @@ Claims c = claims(token);
       </tbody>
     </table>
   </div>
-  <p>* Custo de CPU = a premissa de 2 µs do cenário 1; a latência do IdP usa o modelo do store. Validar só no gateway é barato, mas um serviço interno alcançado por outro caminho aceita qualquer coisa. Validar o JWT em cada serviço custa microssegundos. Perguntar ao IdP em cada salto soma a cauda seis vezes, o mesmo efeito do fan-out de <a href="https://flaviolovatti.github.io/system-design-learning/traffic/53-tail-latency.html">Latência de cauda em escala (system-design-learning, 53)</a>. O gateway (<a href="https://flaviolovatti.github.io/system-design-learning/traffic/46-service-discovery.html">Service discovery e balanceamento global (system-design-learning, 46)</a> para o roteamento) continua útil para recusar cedo o que nem tem token.</p>
+  <p>* Custo de CPU = a premissa de 2 µs do cenário 1; a latência do IdP usa o modelo do store. Validar só no gateway é barato, mas um serviço interno alcançado por outro caminho aceita qualquer coisa. Validar o JWT em cada serviço custa microssegundos. Perguntar ao IdP em cada salto soma a cauda seis vezes, o mesmo efeito do fan-out de <a href="https://flaviolovatti.github.io/concorrencia-e-desempenho/nivel-3/07-tail-latency.html">Latência de cauda em escala (concorrencia-e-desempenho, 07)</a>. O gateway (<a href="https://flaviolovatti.github.io/trafego-e-cache/nivel-1/02-service-discovery.html">Service discovery e balanceamento global (trafego-e-cache, 02)</a> para o roteamento) continua útil para recusar cedo o que nem tem token.</p>
 </section>
 
 <section aria-labelledby="clk-h">
@@ -474,7 +474,7 @@ Claims c = claims(token);
       </table>
     </div>
     <div class="notes">
-      <div class="note"><h3>O token é julgado pelo relógio de quem valida</h3><p>Um validador com o relógio atrasado vê o <code>nbf</code> no futuro e recusa um token recém-emitido; um adiantado considera vencido um token ainda válido. É o mesmo problema dos relógios de <a href="https://flaviolovatti.github.io/system-design-learning/partitioning/28-logical-clocks.html">Relógios lógicos: Lamport, vector e HLC (system-design-learning, 28)</a>.</p></div>
+      <div class="note"><h3>O token é julgado pelo relógio de quem valida</h3><p>Um validador com o relógio atrasado vê o <code>nbf</code> no futuro e recusa um token recém-emitido; um adiantado considera vencido um token ainda válido. É o mesmo problema dos relógios de <a href="https://flaviolovatti.github.io/consenso-e-coordenacao/nivel-1/01-logical-clocks.html">Relógios lógicos: Lamport, vector e HLC (consenso-e-coordenacao, 01)</a>.</p></div>
       <div class="note"><h3>Tolerância tem preço</h3><p>Ela resolve as recusas, mas o token passa a valer por mais tempo depois do <code>exp</code>. 20 s de erro é uma frota mal sincronizada: com NTP funcionando, o erro costuma ficar bem abaixo de 1 s, e uma tolerância de poucos segundos basta.</p></div>
     </div>
   </div>
